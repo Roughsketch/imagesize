@@ -7,14 +7,11 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut buffer = [0; 4];
     reader.read_exact(&mut buffer)?;
 
-    if buffer[3] == b' ' {
-        webp_vp8_size(reader)
-    } else if buffer[3] == b'L' {
-        webp_vp8l_size(reader)
-    } else if buffer[3] == b'X' {
-        webp_vp8x_size(reader)
-    } else {
-        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid VP8 Tag").into())
+    match &buffer {
+        b"VP8 " => webp_vp8_size(reader),
+        b"VP8L" => webp_vp8l_size(reader),
+        b"VP8X" => webp_vp8x_size(reader),
+        _ => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid VP8 Tag").into()),
     }
 }
 
@@ -32,7 +29,12 @@ fn webp_vp8x_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 }
 
 fn webp_vp8l_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0x15))?;
+    reader.seek(SeekFrom::Start(0x14))?;
+    let mut sig = [0; 1];
+    reader.read_exact(&mut sig)?;
+    if sig[0] != 0x2F {
+        return Err(crate::ImageError::CorruptedImage);
+    }
 
     let dims = read_u32(reader, &Endian::Little)?;
 
@@ -43,10 +45,17 @@ fn webp_vp8l_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 }
 
 fn webp_vp8_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0x1A))?;
+    reader.seek(SeekFrom::Start(0x17))?;
+    let mut start_code = [0; 3];
+    reader.read_exact(&mut start_code)?;
+    if start_code != [0x9D, 0x01, 0x2A] {
+        return Err(crate::ImageError::CorruptedImage);
+    }
 
-    Ok(ImageSize {
-        width: read_u16(reader, &Endian::Little)? as usize,
-        height: read_u16(reader, &Endian::Little)? as usize,
-    })
+    // Per RFC 6386 §9.1, width and height are 14-bit values in the lower 14 bits;
+    // the upper 2 bits hold horizontal/vertical scale factors.
+    let width = (read_u16(reader, &Endian::Little)? & 0x3FFF) as usize;
+    let height = (read_u16(reader, &Endian::Little)? & 0x3FFF) as usize;
+
+    Ok(ImageSize { width, height })
 }
