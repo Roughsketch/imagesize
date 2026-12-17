@@ -15,7 +15,18 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // T.81 B.1.1.2 allows FF fill bytes before any marker.
         // https://www.w3.org/Graphics/JPEG/itu-t81.pdf
         let mut marker = read_u8(reader)?;
+
+        // I am not sure the average fill byte run length, so make a
+        // guess that 8192 bytes is far too many for a normal file.
+        const MAX_FILL: usize = 8192;
+        let mut fills = 0;
+
         while marker == 0xFF {
+            fills += 1;
+            if fills > MAX_FILL {
+                return Err(ImageError::CorruptedImage);
+            }
+
             marker = read_u8(reader)?;
         }
 
