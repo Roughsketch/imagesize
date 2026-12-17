@@ -63,8 +63,12 @@ pub fn read_u8<R: BufRead + Seek>(reader: &mut R) -> ImageResult<u8> {
 }
 
 pub fn read_bits(source: u128, num_bits: usize, offset: usize, size: usize) -> ImageResult<usize> {
-    if offset + num_bits < size {
-        Ok((source >> offset) as usize & ((1 << num_bits) - 1))
+    let fits = offset
+        .checked_add(num_bits)
+        .is_some_and(|end| end <= size);
+
+    if fits && num_bits < usize::BITS as usize {
+        Ok((source >> offset) as usize & ((1usize << num_bits) - 1))
     } else {
         Err(ImageError::CorruptedImage)
     }
