@@ -41,8 +41,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut pkm_header = [0u8; 8];
     reader.read_exact(&mut pkm_header)?;
 
-    if pkm_header.starts_with(b"PKM ")
-        && (pkm_header[4..6] == *b"10" || pkm_header[4..6] == *b"20")
+    if pkm_header.starts_with(b"PKM ") && (pkm_header[4..6] == *b"10" || pkm_header[4..6] == *b"20")
     {
         // Check for ATC-specific data types
         let data_type = u16::from_be_bytes([pkm_header[6], pkm_header[7]]);
@@ -84,8 +83,7 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<AtcC
     reader.seek(SeekFrom::Start(0))?;
     reader.read_exact(&mut header)?;
 
-    if header.starts_with(b"PKM ") && (header[4..6] == *b"10" || header[4..6] == *b"20")
-    {
+    if header.starts_with(b"PKM ") && (header[4..6] == *b"10" || header[4..6] == *b"20") {
         let data_type = u16::from_be_bytes([header[6], header[7]]);
         let compression = match data_type {
             0x8C92 => AtcCompression::Rgb,              // ATC_RGB

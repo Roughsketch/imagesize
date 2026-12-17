@@ -54,8 +54,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 pub fn matches(header: &[u8]) -> bool {
     // PKM format magic number followed by version
     if header.len() >= 6 {
-        return header.starts_with(b"PKM ")
-            && (header[4..6] == *b"10" || header[4..6] == *b"20");
+        return header.starts_with(b"PKM ") && (header[4..6] == *b"10" || header[4..6] == *b"20");
     }
     false
 }
