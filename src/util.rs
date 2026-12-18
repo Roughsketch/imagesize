@@ -162,6 +162,20 @@ pub fn read_null_terminated_string<R: BufRead>(
     String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
+/// Reads into `buf` until it is full or the data ends, returning how many bytes were read.
+pub fn read_up_to<R: io::Read>(reader: &mut R, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(read) => filled += read,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
+}
+
 /// Skips `n` bytes forward. Stays inside the reader's buffer when the data is
 /// already buffered. `BufReader::seek` would otherwise discard the buffer on every
 /// call (even for `Current(0)`), turning many small skips into many large refills.

@@ -1,7 +1,7 @@
 use crate::util::*;
 use crate::{ImageError, ImageResult, ImageSize};
 
-use std::io::{BufRead, Read, Seek, SeekFrom};
+use std::io::{BufRead, Read, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut file_header = [0; 16]; // The size is variable, but doesn't exceed 16 bytes
@@ -12,7 +12,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
     if &file_header[..2] == b"\xFF\x0A" {
         // Raw data: Read header directly
-        header_size = reader.read(&mut file_header[2..])? + 2;
+        header_size = read_up_to(reader, &mut file_header[2..])? + 2;
     } else {
         // Container format: Read from a single jxlc box or multiple jxlp boxes
         seek_to(reader, 12)?;
@@ -54,7 +54,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             // The jxlc box must contain the complete codestream
 
             if box_type == "jxlc" {
-                header_size = box_reader.read(&mut file_header)?;
+                header_size = read_up_to(&mut box_reader, &mut file_header)?;
                 break;
             }
 
@@ -64,7 +64,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
                 let mut jxlp_index = [0; 4];
                 box_reader.read_exact(&mut jxlp_index)?;
 
-                header_size += box_reader.read(&mut file_header[header_size..])?;
+                header_size += read_up_to(&mut box_reader, &mut file_header[header_size..])?;
 
                 // If jxlp_index has the high bit set to 1, this is the final jxlp box
                 if header_size == file_header.len() || (jxlp_index[0] & 0x80) != 0 {
@@ -76,7 +76,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
                 break;
             }
 
-            reader.seek(SeekFrom::Start(box_end))?;
+            seek_to(reader, box_end)?;
         }
     }
 
