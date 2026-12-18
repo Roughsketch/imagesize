@@ -44,10 +44,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // For EXIF 1-4 we can treat the dimensions the same. Flipping horizontally/vertically does not change them.
         // For EXIF 5-8 we need to swap width and height because the image was rotated 90/270 degrees.
         //
-        // Because of the ordering and rotations I believe that means that lines that start with Y will always
-        // be read as `height` then `width` and ones that start with X will be read as `width` then `height,
-        // but since any line that starts with X is rotated 90 degrees they will be flipped. Essentially this
-        // means that no matter whether the line starts with X or Y, it will be read as height then width.
+        // When reading size, X is always width and Y is always height
 
         // Extract width and height information
         if line.starts_with("-Y")
@@ -55,19 +52,28 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             || line.starts_with("-X")
             || line.starts_with("+X")
         {
-            let dimensions: Vec<&str> = line.split_whitespace().collect();
-            if dimensions.len() != 4 {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Invalid HDR dimensions line",
-                )
-                .into());
+            let mut tokens = line.split_whitespace();
+            let mut width = None;
+            let mut height = None;
+
+            for _ in 0..2 {
+                let (Some(axis), Some(value)) = (tokens.next(), tokens.next()) else {
+                    return Err(invalid_dimensions());
+                };
+
+                let value = value.parse::<usize>().ok();
+                match axis {
+                    "-X" | "+X" => width = value,
+                    "-Y" | "+Y" => height = value,
+                    _ => return Err(invalid_dimensions()),
+                }
             }
 
-            let height_parsed = dimensions[1].parse::<usize>().ok();
-            let width_parsed = dimensions[3].parse::<usize>().ok();
+            if tokens.next().is_some() {
+                return Err(invalid_dimensions());
+            }
 
-            if let (Some(width), Some(height)) = (width_parsed, height_parsed) {
+            if let (Some(width), Some(height)) = (width, height) {
                 return Ok(ImageSize { width, height });
             }
 
@@ -76,6 +82,10 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     }
 
     Err(io::Error::new(io::ErrorKind::InvalidData, "HDR dimensions not found").into())
+}
+
+fn invalid_dimensions() -> crate::ImageError {
+    io::Error::new(io::ErrorKind::InvalidData, "Invalid HDR dimensions line").into()
 }
 
 pub fn matches(header: &[u8]) -> bool {

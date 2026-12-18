@@ -13,3 +13,44 @@ fn hdr_test() {
         }
     );
 }
+
+#[test]
+#[cfg(feature = "hdr")]
+fn hdr_orientations_read_width_from_x() {
+    use imagesize::blob_size;
+
+    // The number after X is the width and the number after Y the height, whatever the order
+    let orientations = [
+        "-Y 50 +X 100",
+        "-Y 50 -X 100",
+        "+Y 50 -X 100",
+        "+Y 50 +X 100",
+        "+X 100 -Y 50",
+        "-X 100 -Y 50",
+        "-X 100 +Y 50",
+        "+X 100 +Y 50",
+    ];
+
+    for resolution in orientations {
+        let data = format!("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n{resolution}\n");
+        assert_eq!(
+            blob_size(data.as_bytes()).unwrap(),
+            ImageSize {
+                width: 100,
+                height: 50
+            },
+            "{resolution}"
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "hdr")]
+fn hdr_rejects_malformed_resolution() {
+    use imagesize::blob_size;
+
+    for resolution in ["-Y 50 -Y 100", "-Y 50 +Z 100", "-Y 50 +X", "-Y 50 +X 100 7"] {
+        let data = format!("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n{resolution}\n");
+        assert!(blob_size(data.as_bytes()).is_err(), "{resolution}");
+    }
+}
