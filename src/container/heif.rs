@@ -192,7 +192,7 @@ fn skip_to_tag<R: BufRead + Seek>(reader: &mut R, tag: &[u8]) -> ImageResult<u32
         }
 
         if size >= 8 {
-            reader.seek(SeekFrom::Current(size as i64 - 8))?;
+            skip(reader, u64::from(size - 8))?;
         } else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,

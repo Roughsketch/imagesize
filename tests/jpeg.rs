@@ -259,7 +259,9 @@ mod markers {
 
     impl BufRead for RecordingReader<'_> {
         fn fill_buf(&mut self) -> io::Result<&[u8]> {
-            self.inner.fill_buf()
+            // Model a bounded buffer like BufReader's default 8 KiB.
+            let buf = self.inner.fill_buf()?;
+            Ok(&buf[..buf.len().min(8192)])
         }
 
         fn consume(&mut self, amount: usize) {

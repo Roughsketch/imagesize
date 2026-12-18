@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, Seek, SeekFrom};
 
 use crate::{
-    util::{read_i32, read_null_terminated_string, read_u32, Endian},
+    util::{read_i32, read_null_terminated_string, read_u32, skip, Endian},
     ImageResult, ImageSize,
 };
 
@@ -42,7 +42,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             return Ok(ImageSize { width, height });
         } else {
             // Skip the attribute value
-            reader.seek(SeekFrom::Current(attr_size as i64))?;
+            skip(reader, u64::from(attr_size))?;
         }
     }
 
