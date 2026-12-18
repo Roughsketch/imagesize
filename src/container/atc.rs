@@ -8,6 +8,7 @@ use crate::{
 /// Compression formats for ATC containers
 ///
 /// Adaptive Texture Compression (ATC) is used primarily on Adreno GPUs.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AtcCompression {
     /// ATC RGB (no alpha)

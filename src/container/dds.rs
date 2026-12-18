@@ -9,6 +9,7 @@ use crate::{
 ///
 /// DirectDraw Surface (DDS) files can contain various compressed and uncompressed formats.
 /// This enum identifies the specific compression algorithm used within the DDS container.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DdsCompression {
     /// Block Compression 1 (DXT1) - RGB, 1-bit alpha

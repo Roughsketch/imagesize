@@ -55,13 +55,6 @@ pub fn image_type<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageType> {
         reader.read_exact(&mut header)?;
     }
 
-    // Currently there are no formats where 1 byte is enough to determine format
-    if header.len() < 2 {
-        return Err(
-            std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "Not enough data").into(),
-        );
-    }
-
     // This is vaguely organized in what I assume are the most commonly used formats.
     // I don't know how much this matters for actual execution time.
     #[cfg(feature = "jpeg")]

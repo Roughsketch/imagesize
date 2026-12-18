@@ -16,6 +16,7 @@ pub use container::{
 };
 
 /// Groups related compression algorithms regardless of their container format
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CompressionFamily {
     /// Block Compression family (BC1-7, also known as DXT1-5, ATI1-2)
@@ -80,7 +81,7 @@ pub type ImageResult<T> = Result<T, ImageError>;
 /// - `Etc2(PkmCompression)` - ETC/PKM container with ETC1, ETC2, EAC variants
 /// - `Eac(PkmCompression)` - EAC formats (unified with ETC2 detection)
 /// - `Atc(AtcCompression)` - Adaptive Texture Compression variants
-/// - `Pvrtc(PvrtcCompression)` - PowerVR texture compression with 2bpp/4bpp variants
+/// - `Pvrtc(PvrtcCompression)` - PowerVR container with PVRTC, ETC, BC, ASTC and other formats
 ///
 /// # Helper Methods
 ///
@@ -294,14 +295,28 @@ impl ImageType {
                 PvrtcCompression::Pvrtc2BppRgb
                 | PvrtcCompression::Pvrtc2BppRgba
                 | PvrtcCompression::Pvrtc4BppRgb
-                | PvrtcCompression::Pvrtc4BppRgba => Some(CompressionFamily::Pvrtc),
-                PvrtcCompression::Etc2Rgb
+                | PvrtcCompression::Pvrtc4BppRgba
+                | PvrtcCompression::PvrtcII2Bpp
+                | PvrtcCompression::PvrtcII4Bpp => Some(CompressionFamily::Pvrtc),
+                PvrtcCompression::Etc1
+                | PvrtcCompression::Etc2Rgb
                 | PvrtcCompression::Etc2Rgba
                 | PvrtcCompression::Etc2RgbA1 => Some(CompressionFamily::Etc),
                 PvrtcCompression::EacR11 | PvrtcCompression::EacRg11 => {
                     Some(CompressionFamily::Eac)
                 }
-                PvrtcCompression::Unknown => None,
+                PvrtcCompression::Bc1
+                | PvrtcCompression::Bc2
+                | PvrtcCompression::Bc3
+                | PvrtcCompression::Bc4
+                | PvrtcCompression::Bc5
+                | PvrtcCompression::Bc6h
+                | PvrtcCompression::Bc7 => Some(CompressionFamily::BlockCompression),
+                PvrtcCompression::Astc => Some(CompressionFamily::Astc),
+                PvrtcCompression::Uncompressed => Some(CompressionFamily::Uncompressed),
+                PvrtcCompression::BasisUEtc1s
+                | PvrtcCompression::BasisUUastc
+                | PvrtcCompression::Unknown => None,
             },
 
             #[cfg(feature = "atc")]
