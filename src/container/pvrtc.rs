@@ -39,9 +39,9 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic)?;
 
-    if &magic == b"PVR\x03" {
+    if let Some(endian) = v3_endian(&magic) {
         // PVR v3 format structure:
-        // 0-3: Magic "PVR\x03"
+        // 0-3: Magic "PVR\x03" or "\x03RVP"
         // 4-7: Flags
         // 8-15: Pixel format (8 bytes)
         // 16-19: Colour space
@@ -51,8 +51,8 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // 32-35: Depth
         // ... rest of header
         seek_to(reader, 24)?;
-        let height = read_u32(reader, &Endian::Little)? as usize;
-        let width = read_u32(reader, &Endian::Little)? as usize;
+        let height = read_u32(reader, &endian)? as usize;
+        let width = read_u32(reader, &endian)? as usize;
 
         Ok(ImageSize { width, height })
     } else {
@@ -89,8 +89,17 @@ pub fn matches(header: &[u8]) -> bool {
         }
     }
 
-    // Check for "PVR\x03" which is the modern PVRTC format
-    header.len() >= 4 && header.starts_with(b"PVR\x03")
+    // Check for "PVR\x03" | "\x03RVP" which is the modern PVRTC format
+    header.len() >= 4 && v3_endian(&[header[0], header[1], header[2], header[3]]).is_some()
+}
+
+/// The byte order of a PVR v3 file from its version field.
+fn v3_endian(magic: &[u8; 4]) -> Option<Endian> {
+    match magic {
+        b"PVR\x03" => Some(Endian::Little),
+        b"\x03RVP" => Some(Endian::Big),
+        _ => None,
+    }
 }
 
 pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<PvrtcCompression> {
@@ -98,11 +107,14 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<Pvrt
     let mut magic = [0u8; 4];
     peek_at(reader, 0, &mut magic)?;
 
-    if &magic == b"PVR\x03" {
+    if let Some(endian) = v3_endian(&magic) {
         // PVR v3 format - read pixel format from offset 8-15
         let mut pixel_format = [0u8; 8];
         peek_at(reader, 8, &mut pixel_format)?;
-        let pixel_format = u64::from_le_bytes(pixel_format);
+        let pixel_format = match endian {
+            Endian::Little => u64::from_le_bytes(pixel_format),
+            Endian::Big => u64::from_be_bytes(pixel_format),
+        };
 
         let compression = match pixel_format {
             0 => PvrtcCompression::Pvrtc2BppRgb,  // PVRTCI_2BPP_RGB

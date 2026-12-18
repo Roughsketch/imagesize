@@ -40,3 +40,57 @@ fn pvrtc_size_function() {
     assert_eq!(img_size.width, 64);
     assert_eq!(img_size.height, 64);
 }
+
+#[cfg(feature = "pvrtc")]
+fn pvr_v3_header(pixel_format: u64, big_endian: bool) -> Vec<u8> {
+    let u32_bytes = |v: u32| {
+        if big_endian {
+            v.to_be_bytes()
+        } else {
+            v.to_le_bytes()
+        }
+    };
+
+    let mut data = u32_bytes(0x03525650).to_vec(); // Version
+    data.extend_from_slice(&u32_bytes(0)); // Flags
+    if big_endian {
+        data.extend_from_slice(&pixel_format.to_be_bytes());
+    } else {
+        data.extend_from_slice(&pixel_format.to_le_bytes());
+    }
+
+    // Color space, channel type, height, width, depth, surfaces, faces, MIP maps, metadata size
+    for field in [0, 0, 128, 256, 1, 1, 1, 1, 0] {
+        data.extend_from_slice(&u32_bytes(field));
+    }
+    assert_eq!(data.len(), 52);
+    data
+}
+
+#[test]
+#[cfg(feature = "pvrtc")]
+fn pvr_v3_either_byte_order() {
+    use imagesize::{ImageSize, PvrtcCompression};
+
+    for big_endian in [false, true] {
+        for (pixel_format, compression) in [
+            (2, PvrtcCompression::Pvrtc4BppRgb),
+            (22, PvrtcCompression::Etc2Rgb),
+        ] {
+            let data = pvr_v3_header(pixel_format, big_endian);
+            assert_eq!(
+                image_type(&data).unwrap(),
+                ImageType::Pvrtc(compression),
+                "pixel format {pixel_format}, big endian {big_endian}"
+            );
+            assert_eq!(
+                blob_size(&data).unwrap(),
+                ImageSize {
+                    width: 256,
+                    height: 128
+                },
+                "pixel format {pixel_format}, big endian {big_endian}"
+            );
+        }
+    }
+}
