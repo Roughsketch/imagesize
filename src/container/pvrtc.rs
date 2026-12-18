@@ -102,19 +102,11 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 pub fn matches(header: &[u8]) -> bool {
     // PVRTC files can have different magic numbers:
     // Legacy format starts with header length (usually 52 bytes = 0x34000000 in little endian)
-    // Modern format has "PVR!" magic at different offsets
+    // and has "PVR!" at offset 44, beyond the 12 byte header available here
     if header.len() >= 4 {
         // Check for legacy format (header size = 52)
         let header_size = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
         if header_size == 52 {
-            return true;
-        }
-    }
-
-    // Check for "PVR!" magic at various positions
-    if header.len() >= 48 {
-        let pvr_magic = &header[44..48];
-        if pvr_magic == b"PVR!" {
             return true;
         }
     }
