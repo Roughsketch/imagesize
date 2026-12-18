@@ -87,28 +87,24 @@ pub fn read_until_capped<R: BufRead>(
     max_size: usize,
 ) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let mut amount_read = 0;
 
-    while amount_read < max_size {
+    loop {
         let mut byte = [0; 1];
         reader.read_exact(&mut byte)?;
 
         if byte[0] == delimiter {
-            break;
+            return Ok(bytes);
+        }
+
+        if bytes.len() >= max_size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Delimiter not found within {max_size} bytes"),
+            ));
         }
 
         bytes.push(byte[0]);
-        amount_read += 1;
     }
-
-    if amount_read >= max_size {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Delimiter not found within {max_size} bytes"),
-        ));
-    }
-
-    Ok(bytes)
 }
 
 /// Skips all starting whitespace characters and then reads a string until the next whitespace character
