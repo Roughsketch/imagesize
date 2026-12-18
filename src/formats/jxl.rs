@@ -120,15 +120,20 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     //     Otherwise, the width is calculated using a predefined aspect ratio
 
     let ratio = read_bits(file_header, 3, height_bits + height_offset, header_size)?;
-    let width_selector = read_bits(file_header, 2, height_bits + height_offset + 3, 128)?;
-
-    let (width_bits, width_offset, width_shift) = match (is_small, width_selector) {
-        (true, _) => (5, 25, 3),
-        (false, 0) => (9, height_bits + height_offset + 5, 0),
-        (false, 1) => (13, height_bits + height_offset + 5, 0),
-        (false, 2) => (18, height_bits + height_offset + 5, 0),
-        (false, 3) => (30, height_bits + height_offset + 5, 0),
-        (false, _) => (0, 0, 0),
+    // Only a non-small header without a fixed ratio stores a width selector
+    let (width_bits, width_offset, width_shift) = if is_small {
+        (5, 25, 3)
+    } else if ratio == 0 {
+        let selector_offset = height_bits + height_offset + 3;
+        let width_bits = match read_bits(file_header, 2, selector_offset, header_size)? {
+            0 => 9,
+            1 => 13,
+            2 => 18,
+            _ => 30,
+        };
+        (width_bits, selector_offset + 2, 0)
+    } else {
+        (0, 0, 0)
     };
 
     // The spec multiplies before dividing (rounding down). Use u64 to avoid overflow.
