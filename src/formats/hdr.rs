@@ -18,6 +18,9 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         );
     }
 
+    // Set once the blank line that ends the header has been read
+    let mut header_ended = false;
+
     loop {
         // Assuming no line will ever go above 256. Just a random guess at the moment.
         // If a line goes over the capped length we will return InvalidData which I think
@@ -25,6 +28,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         let line = read_line_capped(reader, 256)?;
 
         if line.trim().is_empty() {
+            header_ended = true;
             continue;
         }
 
@@ -77,6 +81,11 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
                 return Ok(ImageSize { width, height });
             }
 
+            break;
+        }
+
+        // The resolution line comes right after the header, so anything else there means it is missing
+        if header_ended {
             break;
         }
     }

@@ -54,3 +54,14 @@ fn hdr_rejects_malformed_resolution() {
         assert!(blob_size(data.as_bytes()).is_err(), "{resolution}");
     }
 }
+
+#[test]
+#[cfg(feature = "hdr")]
+fn hdr_resolution_must_follow_the_header() {
+    use imagesize::blob_size;
+
+    // The resolution line comes right after the blank line ending the header; a
+    // resolution-like line further on is pixel data, not the dimensions
+    let data = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\nnot a resolution\n-Y 50 +X 100\n";
+    assert!(blob_size(data).is_err());
+}
