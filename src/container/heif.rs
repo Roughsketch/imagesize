@@ -36,8 +36,8 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut remaining = ipco_size.saturating_sub(8);
 
     //  Keep track of the max size of ipco tag
-    let mut max_width = 0usize;
-    let mut max_height = 0usize;
+    let mut max_width = 0u32;
+    let mut max_height = 0u32;
     let mut found_ispe = false;
     let mut rotation = 0u8;
 
@@ -72,12 +72,12 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             }
             found_ispe = true;
             read_u32(reader, &Endian::Big)?; //  Discard junk value
-            let width = read_u32(reader, &Endian::Big)? as usize;
-            let height = read_u32(reader, &Endian::Big)? as usize;
+            let width = read_u32(reader, &Endian::Big)?;
+            let height = read_u32(reader, &Endian::Big)?;
             body -= 12;
 
-            //  Assign new largest size by area
-            if width * height > max_width * max_height {
+            //  Assign new largest size by area. Use u64 to avoid overflow on 32-bit targets.
+            if width as u64 * height as u64 > max_width as u64 * max_height as u64 {
                 max_width = width;
                 max_height = height;
             }
@@ -108,8 +108,8 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     }
 
     Ok(ImageSize {
-        width: max_width,
-        height: max_height,
+        width: max_width as usize,
+        height: max_height as usize,
     })
 }
 
