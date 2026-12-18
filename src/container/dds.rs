@@ -61,45 +61,66 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<DdsC
     //   - RGBBitCount: (4 bytes)
     //   - RBitMask, GBitMask, BBitMask, ABitMask: (16 bytes)
 
-    let mut fourcc = [0u8; 4];
-    peek_at(reader, 84, &mut fourcc)?; // Pixel format FourCC
+    // Pixel format flags: DDPF_FOURCC says the FourCC is valid, DDPF_RGB says the
+    // data is uncompressed RGB described by the bit count and masks
+    const DDPF_FOURCC: u32 = 0x4;
+    const DDPF_RGB: u32 = 0x40;
 
-    let compression = match &fourcc {
-        b"DXT1" => DdsCompression::Bc1,
-        b"DXT3" => DdsCompression::Bc2,
-        b"DXT5" => DdsCompression::Bc3,
-        b"ATI1" | b"BC4U" | b"BC4S" => DdsCompression::Bc4,
-        b"ATI2" | b"BC5U" | b"BC5S" => DdsCompression::Bc5,
-        b"BC6H" => DdsCompression::Bc6h,
-        b"BC7U" | b"BC7L" => DdsCompression::Bc7,
-        b"DX10" => {
-            // DX10 extended header starts right after the main DDS header (128 bytes from start)
-            // Skip the rest of the pixel format, caps, and reserved2 fields first
-            let mut dxgi_format = [0u8; 4];
-            peek_at(reader, 128, &mut dxgi_format)?; // DX10 extended header
-            let dxgi_format = u32::from_le_bytes(dxgi_format);
-            match dxgi_format {
-                95 => DdsCompression::Bc6h, // DXGI_FORMAT_BC6H_UF16
-                96 => DdsCompression::Bc6h, // DXGI_FORMAT_BC6H_SF16
-                98 => DdsCompression::Bc7,  // DXGI_FORMAT_BC7_UNORM
-                99 => DdsCompression::Bc7,  // DXGI_FORMAT_BC7_UNORM_SRGB
-                _ => DdsCompression::Unknown,
+    let mut pixel_format = [0u8; 12];
+    peek_at(reader, 80, &mut pixel_format)?; // Flags, FourCC and RGB bit count
+    let field = |offset: usize| -> [u8; 4] {
+        let mut bytes = [0; 4];
+        bytes.copy_from_slice(&pixel_format[offset..offset + 4]);
+        bytes
+    };
+    let flags = u32::from_le_bytes(field(0));
+    let fourcc = field(4);
+    let rgb_bit_count = u32::from_le_bytes(field(8));
+
+    // Some writers fill in the FourCC without the flag, so a non-zero one is used too
+    let compression = if flags & DDPF_FOURCC != 0 || fourcc != [0; 4] {
+        match &fourcc {
+            b"DXT1" => DdsCompression::Bc1,
+            // DXT2 and DXT4 are DXT3 and DXT5 with premultiplied alpha
+            b"DXT2" | b"DXT3" => DdsCompression::Bc2,
+            b"DXT4" | b"DXT5" => DdsCompression::Bc3,
+            b"ATI1" | b"BC4U" | b"BC4S" => DdsCompression::Bc4,
+            b"ATI2" | b"BC5U" | b"BC5S" => DdsCompression::Bc5,
+            b"BC6H" => DdsCompression::Bc6h,
+            b"BC7U" | b"BC7L" => DdsCompression::Bc7,
+            b"DX10" => {
+                // The DX10 extended header follows the 128 byte main header
+                let mut dxgi_format = [0u8; 4];
+                peek_at(reader, 128, &mut dxgi_format)?;
+                dxgi_compression(u32::from_le_bytes(dxgi_format))
             }
+            _ => DdsCompression::Unknown,
         }
-        [0, 0, 0, 0] => {
-            // No FourCC, check if it's uncompressed
-            // We need to check the RGB bit count and masks
-            let mut rgb_bit_count = [0u8; 4];
-            peek_at(reader, 88, &mut rgb_bit_count)?; // Follows the FourCC
-            let rgb_bit_count = u32::from_le_bytes(rgb_bit_count);
-            match rgb_bit_count {
-                32 => DdsCompression::Rgba32,
-                24 => DdsCompression::Rgb24,
-                _ => DdsCompression::Unknown,
-            }
+    } else if flags & DDPF_RGB != 0 {
+        match rgb_bit_count {
+            32 => DdsCompression::Rgba32,
+            24 => DdsCompression::Rgb24,
+            _ => DdsCompression::Unknown,
         }
-        _ => DdsCompression::Unknown,
+    } else {
+        // Luminance, alpha only, YUV and other layouts
+        DdsCompression::Unknown
     };
 
     Ok(compression)
+}
+
+/// Maps a DXGI_FORMAT from the DX10 extended header. Each block compressed format
+/// has typeless, UNORM and sRGB (or SNORM, or signed/unsigned float) variants.
+fn dxgi_compression(dxgi_format: u32) -> DdsCompression {
+    match dxgi_format {
+        70..=72 => DdsCompression::Bc1, // BC1_TYPELESS, BC1_UNORM, BC1_UNORM_SRGB
+        73..=75 => DdsCompression::Bc2, // BC2_TYPELESS, BC2_UNORM, BC2_UNORM_SRGB
+        76..=78 => DdsCompression::Bc3, // BC3_TYPELESS, BC3_UNORM, BC3_UNORM_SRGB
+        79..=81 => DdsCompression::Bc4, // BC4_TYPELESS, BC4_UNORM, BC4_SNORM
+        82..=84 => DdsCompression::Bc5, // BC5_TYPELESS, BC5_UNORM, BC5_SNORM
+        94..=96 => DdsCompression::Bc6h, // BC6H_TYPELESS, BC6H_UF16, BC6H_SF16
+        97..=99 => DdsCompression::Bc7, // BC7_TYPELESS, BC7_UNORM, BC7_UNORM_SRGB
+        _ => DdsCompression::Unknown,
+    }
 }
