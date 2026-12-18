@@ -94,3 +94,116 @@ fn pvr_v3_either_byte_order() {
         }
     }
 }
+
+#[test]
+#[cfg(feature = "pvrtc")]
+fn pvr_v3_pixel_formats() {
+    use imagesize::{CompressionFamily, PvrtcCompression};
+
+    let cases = [
+        (
+            0,
+            PvrtcCompression::Pvrtc2BppRgb,
+            Some(CompressionFamily::Pvrtc),
+        ),
+        (
+            4,
+            PvrtcCompression::PvrtcII2Bpp,
+            Some(CompressionFamily::Pvrtc),
+        ),
+        (
+            5,
+            PvrtcCompression::PvrtcII4Bpp,
+            Some(CompressionFamily::Pvrtc),
+        ),
+        (6, PvrtcCompression::Etc1, Some(CompressionFamily::Etc)),
+        (
+            7,
+            PvrtcCompression::Bc1,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            8,
+            PvrtcCompression::Bc2,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            9,
+            PvrtcCompression::Bc2,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            10,
+            PvrtcCompression::Bc3,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            11,
+            PvrtcCompression::Bc3,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            12,
+            PvrtcCompression::Bc4,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            13,
+            PvrtcCompression::Bc5,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            14,
+            PvrtcCompression::Bc6h,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            15,
+            PvrtcCompression::Bc7,
+            Some(CompressionFamily::BlockCompression),
+        ),
+        (
+            16,
+            PvrtcCompression::Uncompressed,
+            Some(CompressionFamily::Uncompressed),
+        ),
+        (
+            21,
+            PvrtcCompression::Uncompressed,
+            Some(CompressionFamily::Uncompressed),
+        ),
+        (26, PvrtcCompression::EacRg11, Some(CompressionFamily::Eac)),
+        (27, PvrtcCompression::Astc, Some(CompressionFamily::Astc)),
+        (50, PvrtcCompression::Astc, Some(CompressionFamily::Astc)),
+        (51, PvrtcCompression::BasisUEtc1s, None),
+        (52, PvrtcCompression::BasisUUastc, None),
+        (
+            54,
+            PvrtcCompression::Uncompressed,
+            Some(CompressionFamily::Uncompressed),
+        ),
+        (55, PvrtcCompression::Unknown, None),
+        // 'r','g','b','a' channel names with 8 bits each
+        (
+            u64::from_le_bytes(*b"rgba\x08\x08\x08\x08"),
+            PvrtcCompression::Uncompressed,
+            Some(CompressionFamily::Uncompressed),
+        ),
+    ];
+
+    for big_endian in [false, true] {
+        for (pixel_format, compression, family) in cases {
+            let image_type = image_type(&pvr_v3_header(pixel_format, big_endian)).unwrap();
+            assert_eq!(
+                image_type,
+                ImageType::Pvrtc(compression),
+                "pixel format {pixel_format}, big endian {big_endian}"
+            );
+            assert_eq!(
+                image_type.compression_family(),
+                family,
+                "pixel format {pixel_format}"
+            );
+        }
+    }
+}

@@ -9,6 +9,7 @@ use crate::{
 ///
 /// PowerVR containers can contain different compression formats beyond just PVRTC.
 /// This enum identifies the specific compression algorithm used within the PowerVR container.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PvrtcCompression {
     /// PVRTC 2 bits per pixel RGB
@@ -29,6 +30,35 @@ pub enum PvrtcCompression {
     EacR11,
     /// EAC RG11 (dual channel)
     EacRg11,
+    /// PVRTC-II 2 bits per pixel
+    PvrtcII2Bpp,
+    /// PVRTC-II 4 bits per pixel
+    PvrtcII4Bpp,
+    /// ETC1 RGB compression
+    Etc1,
+    /// BC1 (DXT1)
+    Bc1,
+    /// BC2 (DXT2 or DXT3)
+    Bc2,
+    /// BC3 (DXT4 or DXT5)
+    Bc3,
+    /// BC4
+    Bc4,
+    /// BC5
+    Bc5,
+    /// BC6H
+    Bc6h,
+    /// BC7
+    Bc7,
+    /// ASTC, any 2D or 3D block size
+    Astc,
+    /// Basis Universal ETC1S supercompression
+    BasisUEtc1s,
+    /// Basis Universal UASTC
+    BasisUUastc,
+    /// Not block compressed: a per-channel format (such as RGBA8888) or a packed
+    /// format (such as UYVY, YUY2, BW1bpp, R9G9B9E5, RGBG8888, GRGB8888, RGBM or RGBD)
+    Uncompressed,
     /// Other/Unknown format
     Unknown,
 }
@@ -116,17 +146,41 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<Pvrt
             Endian::Big => u64::from_be_bytes(pixel_format),
         };
 
-        let compression = match pixel_format {
-            0 => PvrtcCompression::Pvrtc2BppRgb,  // PVRTCI_2BPP_RGB
-            1 => PvrtcCompression::Pvrtc2BppRgba, // PVRTCI_2BPP_RGBA
-            2 => PvrtcCompression::Pvrtc4BppRgb,  // PVRTCI_4BPP_RGB
-            3 => PvrtcCompression::Pvrtc4BppRgba, // PVRTCI_4BPP_RGBA
-            22 => PvrtcCompression::Etc2Rgb,      // ETC2_RGB
-            23 => PvrtcCompression::Etc2Rgba,     // ETC2_RGBA
-            24 => PvrtcCompression::Etc2RgbA1,    // ETC2_RGB_A1
-            25 => PvrtcCompression::EacR11,       // EAC_R11
-            26 => PvrtcCompression::EacRg11,      // EAC_RG11
-            _ => PvrtcCompression::Unknown,
+        // When the upper 4 bytes are set, the lower 4 are the channel names and the
+        // upper 4 the bits per channel, so the data is stored per channel
+        let compression = if pixel_format >> 32 != 0 {
+            PvrtcCompression::Uncompressed
+        } else {
+            match pixel_format {
+                0 => PvrtcCompression::Pvrtc2BppRgb,  // PVRTCI_2bpp_RGB
+                1 => PvrtcCompression::Pvrtc2BppRgba, // PVRTCI_2bpp_RGBA
+                2 => PvrtcCompression::Pvrtc4BppRgb,  // PVRTCI_4bpp_RGB
+                3 => PvrtcCompression::Pvrtc4BppRgba, // PVRTCI_4bpp_RGBA
+                4 => PvrtcCompression::PvrtcII2Bpp,   // PVRTCII_2bpp
+                5 => PvrtcCompression::PvrtcII4Bpp,   // PVRTCII_4bpp
+                6 => PvrtcCompression::Etc1,          // ETC1
+                7 => PvrtcCompression::Bc1,           // DXT1
+                8 | 9 => PvrtcCompression::Bc2,       // DXT2, DXT3
+                10 | 11 => PvrtcCompression::Bc3,     // DXT4, DXT5
+                12 => PvrtcCompression::Bc4,          // BC4
+                13 => PvrtcCompression::Bc5,          // BC5
+                14 => PvrtcCompression::Bc6h,         // BC6
+                15 => PvrtcCompression::Bc7,          // BC7
+                // UYVY, YUY2, BW1bpp, R9G9B9E5 shared exponent, RGBG8888, GRGB8888
+                16..=21 => PvrtcCompression::Uncompressed,
+                22 => PvrtcCompression::Etc2Rgb,   // ETC2_RGB
+                23 => PvrtcCompression::Etc2Rgba,  // ETC2_RGBA
+                24 => PvrtcCompression::Etc2RgbA1, // ETC2_RGB_A1
+                25 => PvrtcCompression::EacR11,    // EAC_R11
+                26 => PvrtcCompression::EacRg11,   // EAC_RG11
+                // ASTC_4x4 through ASTC_12x12, then ASTC_3x3x3 through ASTC_6x6x6
+                27..=50 => PvrtcCompression::Astc,
+                51 => PvrtcCompression::BasisUEtc1s, // BASISU_ETC1S
+                52 => PvrtcCompression::BasisUUastc, // BASISU_UASTC
+                // RGBM, RGBD
+                53 | 54 => PvrtcCompression::Uncompressed,
+                _ => PvrtcCompression::Unknown,
+            }
         };
 
         Ok(compression)

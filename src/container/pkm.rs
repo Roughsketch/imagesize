@@ -9,6 +9,7 @@ use crate::{
 ///
 /// PKM (PowerVR Texture Compression) format is used to store various ETC and EAC
 /// compressed textures. This enum identifies the specific compression variant.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PkmCompression {
     /// ETC1 RGB (original format)
