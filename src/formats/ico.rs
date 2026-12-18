@@ -6,11 +6,13 @@ use std::io::{BufRead, Seek, SeekFrom};
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     reader.seek(SeekFrom::Start(4))?;
     let img_count = read_u16(reader, &Endian::Little)?;
-    let mut sizes = Vec::with_capacity(img_count as usize);
+
+    // Keep only the largest entry
+    let mut largest: Option<ImageSize> = None;
 
     for _ in 0..img_count {
         if let Ok(size) = ico_image_size(reader) {
-            sizes.push(size)
+            largest = largest.max(Some(size));
         } else {
             // if we don't have all the bytes of the headers, just
             // return the largest one found so far
@@ -19,7 +21,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // each ICONDIRENTRY (image header) is 16 bytes, skip the last 14
         skip(reader, 14)?;
     }
-    sizes.into_iter().max().ok_or(ImageError::CorruptedImage)
+    largest.ok_or(ImageError::CorruptedImage)
 }
 
 pub fn matches(header: &[u8]) -> bool {
