@@ -131,14 +131,18 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         (false, _) => (0, 0, 0),
     };
 
+    // The spec multiplies before dividing (rounding down). Use u64 to avoid overflow.
+    let fixed_ratio =
+        |numerator: u64, denominator: u64| (height as u64 * numerator / denominator) as usize;
+
     let width = match ratio {
-        1 => height,             // 1:1
-        2 => (height / 10) * 12, // 12:10
-        3 => (height / 3) * 4,   // 4:3
-        4 => (height / 2) * 3,   // 3:2
-        5 => (height / 9) * 16,  // 16:9
-        6 => (height / 4) * 5,   // 5:4
-        7 => height * 2,         // 2:1
+        1 => height,              // 1:1
+        2 => fixed_ratio(12, 10), // 12:10
+        3 => fixed_ratio(4, 3),   // 4:3
+        4 => fixed_ratio(3, 2),   // 3:2
+        5 => fixed_ratio(16, 9),  // 16:9
+        6 => fixed_ratio(5, 4),   // 5:4
+        7 => height * 2,          // 2:1
         _ => (read_bits(file_header, width_bits, width_offset, header_size)? + 1) << width_shift,
     };
 
