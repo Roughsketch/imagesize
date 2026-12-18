@@ -1,5 +1,5 @@
 use crate::{
-    util::{read_u16, read_u32, Endian},
+    util::{read_u16, read_u32, skip, Endian},
     ImageResult, ImageSize,
 };
 use std::io::{BufRead, Seek, SeekFrom};
@@ -12,7 +12,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
     loop {
         reader.read_exact(&mut chunk_id)?;
-        let chunk_length = read_u32(reader, &Endian::Big)? as i64;
+        let chunk_length = u64::from(read_u32(reader, &Endian::Big)?);
 
         if &chunk_id == b"BMHD" {
             return Ok(ImageSize {
@@ -27,7 +27,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         }
 
         // skip over the chunk; chunks of odd length have a padding byte
-        reader.seek(SeekFrom::Current(chunk_length + chunk_length % 2))?;
+        skip(reader, chunk_length + chunk_length % 2)?;
     }
 }
 

@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, Seek, SeekFrom};
 
 use crate::{
-    util::{read_i32, read_null_terminated_string, read_u32, Endian},
+    util::{read_i32, read_null_terminated_string, read_u32, skip, Endian},
     ImageResult, ImageSize,
 };
 
@@ -26,6 +26,11 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         let attr_size = read_u32(reader, &Endian::Little)?;
 
         if attr_name == "dataWindow" && attr_type == "box2i" {
+            // A box2i is four i32 values
+            if attr_size < 16 {
+                return Err(crate::ImageError::CorruptedImage);
+            }
+
             // Read the data window values
             let x_min = read_i32(reader, &Endian::Little)? as i64;
             let y_min = read_i32(reader, &Endian::Little)? as i64;
@@ -33,6 +38,8 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             let y_max = read_i32(reader, &Endian::Little)? as i64;
 
             if x_min > x_max || y_min > y_max {
+                // Skip the rest of the attribute value before looking at the next one
+                skip(reader, u64::from(attr_size - 16))?;
                 continue;
             }
 
@@ -42,7 +49,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             return Ok(ImageSize { width, height });
         } else {
             // Skip the attribute value
-            reader.seek(SeekFrom::Current(attr_size as i64))?;
+            skip(reader, u64::from(attr_size))?;
         }
     }
 

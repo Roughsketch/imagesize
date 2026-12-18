@@ -64,7 +64,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         }
 
         // Payloads may contain marker-like bytes or embedded JPEGs; skip them intact.
-        reader.seek(SeekFrom::Current(i64::from(segment_length - 2)))?;
+        skip(reader, u64::from(segment_length - 2))?;
     }
 }
 

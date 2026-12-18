@@ -30,7 +30,10 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     read_u32(reader, &Endian::Big)?; //  Meta has a junk value after it
     skip_to_tag(reader, b"iprp")?; //  Find iprp tag
 
-    let mut ipco_size = skip_to_tag(reader, b"ipco")? as usize; //  Find ipco tag
+    let ipco_size = skip_to_tag(reader, b"ipco")? as usize; //  Find ipco tag
+
+    //  Bytes of the ipco payload that have not been consumed yet (the 8 byte header is already read)
+    let mut remaining = ipco_size.saturating_sub(8);
 
     //  Keep track of the max size of ipco tag
     let mut max_width = 0usize;
@@ -38,25 +41,40 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut found_ispe = false;
     let mut rotation = 0u8;
 
-    while let Ok((tag, size)) = read_tag(reader) {
+    //  A property box needs at least its 8 byte header
+    while remaining >= 8 {
+        let Ok((tag, size)) = read_tag(reader) else {
+            break;
+        };
+
         //  Size of tag length + tag cannot be under 8 (4 bytes each)
         if size < 8 {
             if tag == "mdat" {
                 // We've likely hit the end, so continue with what we have
-                // If this does not work for some images, then investigate
-                // looking into the 'iloc' container which should map out
-                // the sizes of these types of containers.
                 break;
             }
             return Err(ImageError::CorruptedImage);
         }
 
-        //  ispe tag has a junk value followed by width and height as u32
+        //  A box that does not fit in what is left of ipco is not a child of ipco
+        if size > remaining {
+            break;
+        }
+        remaining -= size;
+
+        //  Bytes of this box's body that are still unread
+        let mut body = (size - 8) as u64;
+
         if tag == "ispe" {
+            //  ispe tag has a junk value followed by width and height as u32
+            if body < 12 {
+                return Err(ImageError::CorruptedImage);
+            }
             found_ispe = true;
             read_u32(reader, &Endian::Big)?; //  Discard junk value
             let width = read_u32(reader, &Endian::Big)? as usize;
             let height = read_u32(reader, &Endian::Big)? as usize;
+            body -= 12;
 
             //  Assign new largest size by area
             if width * height > max_width * max_height {
@@ -64,17 +82,16 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
                 max_height = height;
             }
         } else if tag == "irot" {
-            // irot is 9 bytes total: size, tag, 1 byte for rotation (0-3)
+            // irot has 1 byte for rotation (0-3)
+            if body < 1 {
+                return Err(ImageError::CorruptedImage);
+            }
             rotation = read_u8(reader)?;
-        } else if size >= ipco_size {
-            // If we've gone past the ipco boundary, then break
-            break;
-        } else {
-            // If we're still inside ipco, consume all bytes for
-            // the current tag, minus the bytes already read in `read_tag`
-            ipco_size -= size;
-            reader.seek(SeekFrom::Current(size as i64 - 8))?;
+            body -= 1;
         }
+
+        //  Consume whatever is left of the box, whichever branch ran
+        skip(reader, body)?;
     }
 
     //  If no ispe found, then we have no actual dimension data to use
@@ -192,7 +209,7 @@ fn skip_to_tag<R: BufRead + Seek>(reader: &mut R, tag: &[u8]) -> ImageResult<u32
         }
 
         if size >= 8 {
-            reader.seek(SeekFrom::Current(size as i64 - 8))?;
+            skip(reader, u64::from(size - 8))?;
         } else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,

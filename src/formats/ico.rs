@@ -17,7 +17,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             break;
         }
         // each ICONDIRENTRY (image header) is 16 bytes, skip the last 14
-        reader.seek(SeekFrom::Current(14))?;
+        skip(reader, 14)?;
     }
     sizes.into_iter().max().ok_or(ImageError::CorruptedImage)
 }

@@ -1,5 +1,5 @@
 use crate::{ImageError, ImageResult};
-use std::io::{self, BufRead, Seek};
+use std::io::{self, BufRead, Seek, SeekFrom};
 
 /// Used for TIFF decoding
 pub enum Endian {
@@ -160,4 +160,19 @@ pub fn read_null_terminated_string<R: BufRead>(
 ) -> io::Result<String> {
     let bytes = read_until_capped(reader, 0, max_size)?;
     String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Skips `n` bytes forward. Stays inside the reader's buffer when the data is
+/// already buffered. `BufReader::seek` would otherwise discard the buffer on every
+/// call (even for `Current(0)`), turning many small skips into many large refills.
+pub fn skip<R: BufRead + Seek>(reader: &mut R, n: u64) -> io::Result<()> {
+    let buffered = reader.fill_buf()?.len() as u64;
+    if n <= buffered {
+        reader.consume(n as usize); // n <= buffered, so it fits in usize
+    } else {
+        let n = i64::try_from(n)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "skip too large"))?;
+        reader.seek(SeekFrom::Current(n))?;
+    }
+    Ok(())
 }
