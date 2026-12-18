@@ -1,12 +1,12 @@
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 use crate::{
-    util::{read_u32, Endian},
+    util::{read_u32, seek_to, Endian},
     ImageResult, ImageSize,
 };
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(20))?;
+    seek_to(reader, 20)?;
 
     let width = read_u32(reader, &Endian::Little)? as usize;
     let height = read_u32(reader, &Endian::Little)? as usize;

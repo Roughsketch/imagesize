@@ -1,7 +1,7 @@
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 use crate::{
-    util::{read_u32, Endian},
+    util::{peek_at, read_u32, seek_to, Endian},
     ImageResult, ImageSize,
 };
 
@@ -34,7 +34,7 @@ pub enum DdsCompression {
 }
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(12))?;
+    seek_to(reader, 12)?;
     let height = read_u32(reader, &Endian::Little)? as usize;
     let width = read_u32(reader, &Endian::Little)? as usize;
     Ok(ImageSize { width, height })
@@ -61,9 +61,8 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<DdsC
     //   - RGBBitCount: (4 bytes)
     //   - RBitMask, GBitMask, BBitMask, ABitMask: (16 bytes)
 
-    reader.seek(SeekFrom::Start(84))?; // Skip to pixel format FourCC
     let mut fourcc = [0u8; 4];
-    reader.read_exact(&mut fourcc)?;
+    peek_at(reader, 84, &mut fourcc)?; // Pixel format FourCC
 
     let compression = match &fourcc {
         b"DXT1" => DdsCompression::Bc1,
@@ -76,8 +75,9 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<DdsC
         b"DX10" => {
             // DX10 extended header starts right after the main DDS header (128 bytes from start)
             // Skip the rest of the pixel format, caps, and reserved2 fields first
-            reader.seek(SeekFrom::Start(128))?; // Jump to DX10 extended header
-            let dxgi_format = read_u32(reader, &Endian::Little)?;
+            let mut dxgi_format = [0u8; 4];
+            peek_at(reader, 128, &mut dxgi_format)?; // DX10 extended header
+            let dxgi_format = u32::from_le_bytes(dxgi_format);
             match dxgi_format {
                 95 => DdsCompression::Bc6h, // DXGI_FORMAT_BC6H_UF16
                 96 => DdsCompression::Bc6h, // DXGI_FORMAT_BC6H_SF16
@@ -89,7 +89,9 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<DdsC
         [0, 0, 0, 0] => {
             // No FourCC, check if it's uncompressed
             // We need to check the RGB bit count and masks
-            let rgb_bit_count = read_u32(reader, &Endian::Little)?;
+            let mut rgb_bit_count = [0u8; 4];
+            peek_at(reader, 88, &mut rgb_bit_count)?; // Follows the FourCC
+            let rgb_bit_count = u32::from_le_bytes(rgb_bit_count);
             match rgb_bit_count {
                 32 => DdsCompression::Rgba32,
                 24 => DdsCompression::Rgb24,

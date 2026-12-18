@@ -1,12 +1,12 @@
 use crate::util::*;
 use crate::{ImageResult, ImageSize};
 
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // aseprite header: https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md#header
 
-    reader.seek(SeekFrom::Start(0x8))?;
+    seek_to(reader, 0x8)?;
 
     Ok(ImageSize {
         width: read_u16(reader, &Endian::Little)? as usize,

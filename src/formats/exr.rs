@@ -1,12 +1,12 @@
-use std::io::{self, BufRead, Seek, SeekFrom};
+use std::io::{self, BufRead, Seek};
 
 use crate::{
-    util::{read_i32, read_null_terminated_string, read_u32, skip, Endian},
+    util::{read_i32, read_null_terminated_string, read_u32, seek_to, skip, Endian},
     ImageResult, ImageSize,
 };
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(4))?;
+    seek_to(reader, 4)?;
 
     // If long names flag is set then max attribute name and type name is 255, otherwise it's only 31
     let flags = read_u32(reader, &Endian::Little)?;

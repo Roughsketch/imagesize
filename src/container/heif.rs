@@ -2,7 +2,7 @@ use crate::util::*;
 use crate::{ImageError, ImageResult, ImageSize};
 
 use std::convert::TryInto;
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 // REFS: https://github.com/strukturag/libheif/blob/f0c1a863cabbccb2d280515b7ecc73e6717702dc/libheif/heif.h#L600
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -18,12 +18,12 @@ pub enum Compression {
 }
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0))?;
+    seek_to(reader, 0)?;
     //  Read the ftyp header size
     let ftyp_size = read_u32(reader, &Endian::Big)?;
 
     //  Jump to the first actual box offset
-    reader.seek(SeekFrom::Start(ftyp_size.into()))?;
+    seek_to(reader, ftyp_size.into())?;
 
     //  Skip to meta tag which contains all the metadata
     skip_to_tag(reader, b"meta")?;
@@ -129,9 +129,10 @@ pub fn matches<R: BufRead + Seek>(header: &[u8], reader: &mut R) -> Option<Compr
     let brands = [b"mif1", b"msf1", b"mif2", b"miaf"];
 
     if brands.contains(&&brand) {
+        // Minor version and the first two compatible brands follow the major brand
         let mut buf = [0; 12];
 
-        if reader.read_exact(&mut buf).is_err() {
+        if peek_at(reader, 12, &mut buf).is_err() {
             return Some(Compression::Unknown);
         }
 

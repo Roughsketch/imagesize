@@ -3,7 +3,7 @@ use std::io::{BufRead, Seek, SeekFrom};
 use crate::{util::*, ImageResult, ImageSize};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(12))?;
+    seek_to(reader, 12)?;
 
     let width = read_u16(reader, &Endian::Little)? as usize;
     let height = read_u16(reader, &Endian::Little)? as usize;
@@ -69,7 +69,7 @@ fn is_tga<R: BufRead + Seek>(
     }
 
     // Start reading the header information
-    reader.seek(SeekFrom::Start(3))?;
+    seek_to(reader, 3)?;
 
     let colormap_offset = read_u32(reader, &Endian::Little)?;
     let colormap_size = read_u8(reader)?;
@@ -96,7 +96,7 @@ fn is_tga<R: BufRead + Seek>(
         return Ok(false);
     }
 
-    reader.seek(SeekFrom::Start(16))?;
+    seek_to(reader, 16)?;
     let pixel_size = read_u8(reader)?;
     let descriptor = read_u8(reader)?;
     let alpha_bits = descriptor & 0x0F;

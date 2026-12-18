@@ -176,3 +176,38 @@ pub fn skip<R: BufRead + Seek>(reader: &mut R, n: u64) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Moves to the absolute position `pos`. A forward move goes through [`skip`] so
+/// it stays inside the reader's buffer when it can
+pub fn seek_to<R: BufRead + Seek>(reader: &mut R, pos: u64) -> io::Result<()> {
+    let current = reader.stream_position()?;
+    if pos >= current {
+        skip(reader, pos - current)
+    } else {
+        reader.seek(SeekFrom::Start(pos)).map(|_| ())
+    }
+}
+
+/// Fills `buf` with the bytes at the absolute position `pos`. When they are
+/// already buffered the reader does not move, so format detection can look ahead
+/// without forcing `size` to seek backwards (and refill the buffer) afterwards.
+/// Otherwise it moves to `pos` and reads them.
+pub fn peek_at<R: BufRead + Seek>(reader: &mut R, pos: u64, buf: &mut [u8]) -> io::Result<()> {
+    let current = reader.stream_position()?;
+    if let Some(start) = pos
+        .checked_sub(current)
+        .and_then(|start| usize::try_from(start).ok())
+    {
+        let buffered = reader.fill_buf()?;
+        if let Some(bytes) = start
+            .checked_add(buf.len())
+            .and_then(|end| buffered.get(start..end))
+        {
+            buf.copy_from_slice(bytes);
+            return Ok(());
+        }
+    }
+
+    seek_to(reader, pos)?;
+    reader.read_exact(buf)
+}

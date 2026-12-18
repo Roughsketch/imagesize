@@ -1,10 +1,10 @@
 use crate::util::*;
 use crate::{ImageError, ImageResult, ImageSize};
 
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(4))?;
+    seek_to(reader, 4)?;
     let img_count = read_u16(reader, &Endian::Little)?;
     let mut sizes = Vec::with_capacity(img_count as usize);
 

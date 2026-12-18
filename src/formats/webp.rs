@@ -1,9 +1,11 @@
 use crate::util::*;
 use crate::{ImageResult, ImageSize};
 
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
+    // The chunk tag follows the 12 byte RIFF header
+    seek_to(reader, 12)?;
     let mut buffer = [0; 4];
     reader.read_exact(&mut buffer)?;
 
@@ -20,7 +22,7 @@ pub fn matches(header: &[u8]) -> bool {
 }
 
 fn webp_vp8x_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0x18))?;
+    seek_to(reader, 0x18)?;
 
     Ok(ImageSize {
         width: read_u24(reader, &Endian::Little)? as usize + 1,
@@ -29,7 +31,7 @@ fn webp_vp8x_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 }
 
 fn webp_vp8l_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0x14))?;
+    seek_to(reader, 0x14)?;
     let mut sig = [0; 1];
     reader.read_exact(&mut sig)?;
     if sig[0] != 0x2F {
@@ -45,7 +47,7 @@ fn webp_vp8l_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 }
 
 fn webp_vp8_size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0x17))?;
+    seek_to(reader, 0x17)?;
     let mut start_code = [0; 3];
     reader.read_exact(&mut start_code)?;
     if start_code != [0x9D, 0x01, 0x2A] {

@@ -1,12 +1,12 @@
 use crate::{
-    util::{read_u16, read_u32, skip, Endian},
+    util::{read_u16, read_u32, seek_to, skip, Endian},
     ImageResult, ImageSize,
 };
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // skip the IFF header
-    reader.seek(SeekFrom::Start(12))?;
+    seek_to(reader, 12)?;
 
     let mut chunk_id = [0; 4];
 

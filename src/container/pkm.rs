@@ -1,7 +1,7 @@
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 use crate::{
-    util::{read_u16, Endian},
+    util::{peek_at, read_u16, seek_to, Endian},
     ImageResult, ImageSize,
 };
 
@@ -42,7 +42,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // Original width: 2 bytes (big-endian)
     // Original height: 2 bytes (big-endian)
 
-    reader.seek(SeekFrom::Start(8))?; // Skip magic + version + data type
+    seek_to(reader, 8)?; // Skip magic + version + data type
     let _extended_width = read_u16(reader, &Endian::Big)?;
     let _extended_height = read_u16(reader, &Endian::Big)?;
     let width = read_u16(reader, &Endian::Big)? as usize;
@@ -74,8 +74,9 @@ pub fn matches_eac(header: &[u8]) -> bool {
 
 pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<PkmCompression> {
     // Read the data type from PKM header to determine compression format
-    reader.seek(SeekFrom::Start(6))?; // Skip magic and version
-    let data_type = read_u16(reader, &Endian::Big)?;
+    let mut data_type = [0u8; 2];
+    peek_at(reader, 6, &mut data_type)?; // Skip magic and version
+    let data_type = u16::from_be_bytes(data_type);
 
     let compression = match data_type {
         // ETC1 formats

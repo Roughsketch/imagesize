@@ -1,10 +1,10 @@
 use crate::util::*;
 use crate::{ImageResult, ImageSize};
 
-use std::io::{self, BufRead, Seek, SeekFrom};
+use std::io::{self, BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(2))?;
+    seek_to(reader, 2)?;
 
     // We try to loop until we find a line that does not start with a comment
     // or is empty. After that, we should expect width and height back to back
