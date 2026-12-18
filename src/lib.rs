@@ -494,7 +494,7 @@ pub struct ImageSize {
 
 impl Ord for ImageSize {
     /// # Remarks
-    /// Orders based on total area, width individual width and height as tie breakers.
+    /// Orders based on total area, with width and then height as tie breakers.
     /// 
     /// If `width * height` overflows, it will saturate to `usize::MAX`.
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
@@ -545,7 +545,7 @@ pub fn image_type(header: &[u8]) -> ImageResult<ImageType> {
 /// ```
 /// use imagesize::size;
 ///
-/// match size("test/test.webp") {
+/// match size("tests/images/webp/test.webp") {
 ///     Ok(dim) => {
 ///         assert_eq!(dim.width, 716);
 ///         assert_eq!(dim.height, 716);
