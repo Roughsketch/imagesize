@@ -1,7 +1,7 @@
 use crate::util::*;
 use crate::{ImageResult, ImageSize};
 
-use std::io::{BufRead, Cursor, Read, Seek, SeekFrom};
+use std::io::{BufRead, Cursor, Seek};
 
 #[derive(Debug, PartialEq)]
 enum Type {
@@ -72,7 +72,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     }
 
     //  Jump to the IFD offset
-    reader.seek(SeekFrom::Start(ifd_offset))?;
+    seek_to(reader, ifd_offset)?;
 
     //  Read how many IFD records there are
     let ifd_count = if tiff_type == Type::Tiff {
@@ -127,15 +127,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
         let mut value_buffer = [0; 8];
         let ifd_value_length = if tiff_type == Type::Tiff { 4 } else { 8 };
-        let mut handle = reader.take(ifd_value_length);
-        let bytes_loaded = handle.read(&mut value_buffer)?;
-        if bytes_loaded != ifd_value_length as usize {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "Invalid IFD value length",
-            )
-            .into());
-        }
+        reader.read_exact(&mut value_buffer[..ifd_value_length])?;
 
         let mut r = Cursor::new(&value_buffer[..]);
         let value = match value_bytes {
