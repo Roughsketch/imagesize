@@ -3,51 +3,72 @@ use crate::{ImageResult, ImageSize};
 
 use std::io::{self, BufRead, Seek};
 
+// Lines can be arbitrarily long, but 1k is a good enough cap I think.
+// Anything higher and I blame whoever made the file.
+const MAX_TOKEN: usize = 1024;
+const MAX_COMMENT: usize = 1024;
+
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
+    // Width and height are the first two tokens after the 2 byte magic number
     seek_to(reader, 2)?;
 
-    // We try to loop until we find a line that does not start with a comment
-    // or is empty. After that, we should expect width and height back to back
-    // separated by an arbitrary amount of whitespace.
+    let width = next_token(reader)?.parse::<usize>().ok();
+    let height = next_token(reader)?.parse::<usize>().ok();
+
+    match (width, height) {
+        (Some(width), Some(height)) => Ok(ImageSize { width, height }),
+        _ => Err(io::Error::new(io::ErrorKind::InvalidData, "PNM dimensions not found").into()),
+    }
+}
+
+/// Reads the next header token. Tokens are separated by whitespace, and a `#`
+/// starts a comment running to the end of the line which counts as whitespace,
+/// wherever it appears.
+fn next_token<R: BufRead>(reader: &mut R) -> io::Result<String> {
+    let mut token = Vec::new();
+
     loop {
-        // Lines can be arbitrarily long, but 1k is a good enough cap I think.
-        // Anything higher and I blame whoever made the file.
-        let line = read_until_whitespace(reader, 1024)?;
-        let trimmed_line = line.trim();
+        let byte = read_byte(reader)?;
 
-        // If it's a comment, skip until newline
-        if trimmed_line.starts_with('#') {
-            read_until_capped(reader, b'\n', 1024)?;
+        if byte == b'#' {
+            skip_comment(reader)?;
+        } else if !byte.is_ascii_whitespace() {
+            if token.len() == MAX_TOKEN {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("PNM token longer than {MAX_TOKEN} bytes"),
+                ));
+            }
+            token.push(byte);
             continue;
         }
 
-        // If it's just empty skip
-        if trimmed_line.is_empty() {
-            continue;
+        // Whitespace or a comment ends a token
+        if !token.is_empty() {
+            return String::from_utf8(token)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e));
         }
+    }
+}
 
-        // The first thing we read that isn't empty or a comment should be the width
-        let raw_width = line;
-
-        // Read in the next non-whitespace section as the height
-        let line = read_until_whitespace(reader, 1024)?;
-        let raw_height = line.trim();
-
-        // Try to parse the width and height
-        let width_parsed = raw_width.parse::<usize>().ok();
-        let height_parsed = raw_height.parse::<usize>().ok();
-
-        // If successful return it
-        if let (Some(width), Some(height)) = (width_parsed, height_parsed) {
-            return Ok(ImageSize { width, height });
+/// Skips the rest of a comment, up to and including the end of the line
+fn skip_comment<R: BufRead>(reader: &mut R) -> io::Result<()> {
+    for _ in 0..=MAX_COMMENT {
+        if matches!(read_byte(reader)?, b'\n' | b'\r') {
+            return Ok(());
         }
-
-        // If no successful then assume that it cannot be read
-        // If this happens we need to gather test files for those cases
-        break;
     }
 
-    Err(io::Error::new(io::ErrorKind::InvalidData, "PNM dimensions not found").into())
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("PNM comment longer than {MAX_COMMENT} bytes"),
+    ))
+}
+
+fn read_byte<R: BufRead>(reader: &mut R) -> io::Result<u8> {
+    let mut byte = [0; 1];
+    reader.read_exact(&mut byte)?;
+    Ok(byte[0])
 }
 
 pub fn matches(header: &[u8]) -> bool {
