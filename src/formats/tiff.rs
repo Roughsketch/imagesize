@@ -1,5 +1,5 @@
 use crate::util::*;
-use crate::{ImageResult, ImageSize};
+use crate::{ImageError, ImageResult, ImageSize};
 
 use std::io::{BufRead, Cursor, Seek};
 
@@ -93,27 +93,17 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             read_u64(reader, &endianness)?
         };
 
-        let value_bytes = match kind {
-            // BYTE | ASCII | SBYTE | UNDEFINED
-            1 | 2 | 6 | 7 => 1,
-            // SHORT | SSHORT
-            3 | 8 => 2,
-            // LONG | SLONG | FLOAT | IFD
-            4 | 9 | 11 | 13 => 4,
-            // RATIONAL | SRATIONAL
-            5 | 10 => 4 * 2,
-            // DOUBLE
-            12 => 8,
+        match kind {
+            // BYTE through DOUBLE, plus IFD
+            1..=13 => {}
             // BigTiff only: LONG8 | SLONG8 | IFD8
+            16..=18 if tiff_type == Type::BigTiff => {}
             16..=18 => {
-                if tiff_type == Type::Tiff {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        "Invalid IFD type for standard TIFF",
-                    )
-                    .into());
-                }
-                8
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Invalid IFD type for standard TIFF",
+                )
+                .into());
             }
             // Anything else is invalid
             _ => {
@@ -123,31 +113,35 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
                 )
                 .into())
             }
-        };
+        }
 
         let mut value_buffer = [0; 8];
         let ifd_value_length = if tiff_type == Type::Tiff { 4 } else { 8 };
         reader.read_exact(&mut value_buffer[..ifd_value_length])?;
 
         let mut r = Cursor::new(&value_buffer[..]);
-        let value = match value_bytes {
-            2 => Some(read_u16(&mut r, &endianness)? as u32),
-            4 => Some(read_u32(&mut r, &endianness)?),
+        let value = match kind {
+            // SHORT
+            3 => Some(u64::from(read_u16(&mut r, &endianness)?)),
+            // LONG
+            4 => Some(u64::from(read_u32(&mut r, &endianness)?)),
+            // LONG8 (BigTiff)
+            16 => Some(read_u64(&mut r, &endianness)?),
             _ => None,
         };
 
         //  Tag 0x100 is the image width, 0x101 is image height
-        if tag == 0x100 {
-            width = value;
-        } else if tag == 0x101 {
-            height = value;
+        match (tag, value) {
+            (0x100, Some(value)) => width = Some(value),
+            (0x101, Some(value)) => height = Some(value),
+            _ => {}
         }
 
         //  If we've read both values we need, return the data
         if let (Some(width), Some(height)) = (width, height) {
             return Ok(ImageSize {
-                width: width as usize,
-                height: height as usize,
+                width: usize::try_from(width).map_err(|_| ImageError::CorruptedImage)?,
+                height: usize::try_from(height).map_err(|_| ImageError::CorruptedImage)?,
             });
         }
     }
