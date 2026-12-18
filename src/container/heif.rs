@@ -114,49 +114,52 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     })
 }
 
+/// How many bytes of compatible brands to read from `ftyp` (64 brands)
+const MAX_BRAND_BYTES: usize = 256;
+
 pub fn matches<R: BufRead + Seek>(header: &[u8], reader: &mut R) -> Option<Compression> {
     if header.len() < 12 || &header[4..8] != b"ftyp" {
         return None;
     }
 
-    let brand: [u8; 4] = header[8..12].try_into().unwrap();
+    let major: [u8; 4] = header[8..12].try_into().unwrap();
 
-    if let Some(compression) = inner_matches(&brand) {
+    if let Some(compression) = inner_matches(&major) {
         // case 1: { heic, ... }
         return Some(compression);
     }
 
+    // MP4, MOV and other ISOBMFF files share the ftyp box, so only treat this as
+    // HEIF when one of its brands says so. The compatible brands follow the major
+    // brand and the 4 byte minor version, and run to the end of the box.
     // REFS: https://github.com/nokiatech/heif/blob/be43efdf273ae9cf90e552b99f16ac43983f3d19/srcs/reader/heifreaderimpl.cpp#L738
-    let brands = [b"mif1", b"msf1", b"mif2", b"miaf"];
+    let ftyp_size = u32::from_be_bytes(header[0..4].try_into().unwrap()) as usize;
+    let brands_len = ftyp_size.saturating_sub(16).min(MAX_BRAND_BYTES) / 4 * 4;
+    let mut buf = [0; MAX_BRAND_BYTES];
+    let compatible = match peek_at(reader, 16, &mut buf[..brands_len]) {
+        Ok(()) => &buf[..brands_len],
+        Err(_) => &[],
+    };
 
-    if brands.contains(&&brand) {
-        // Minor version and the first two compatible brands follow the major brand
-        let mut buf = [0; 12];
+    let mut is_heif = is_structural_brand(&major);
+    for i in (0..compatible.len()).step_by(4) {
+        let brand: [u8; 4] = compatible[i..i + 4].try_into().unwrap();
 
-        if peek_at(reader, 12, &mut buf).is_err() {
-            return Some(Compression::Unknown);
-        }
-
-        let brand2: [u8; 4] = buf[4..8].try_into().unwrap();
-
-        if let Some(compression) = inner_matches(&brand2) {
-            // case 2: { msf1, version, heic,  msf1, ... }
-            //           brand          brand2 brand3
+        if let Some(compression) = inner_matches(&brand) {
+            // case 2: { mif1, version, msf1, heic, ... }
             return Some(compression);
         }
 
-        if brands.contains(&&brand2) {
-            // case 3: { msf1, version, msf1,  heic, ... }
-            //           brand          brand2 brand3
-            let brand3: [u8; 4] = buf[8..12].try_into().unwrap();
-
-            if let Some(compression) = inner_matches(&brand3) {
-                return Some(compression);
-            }
-        }
+        is_heif |= is_structural_brand(&brand);
     }
 
-    Some(Compression::Unknown)
+    // case 3: { mif1, version, mif1, ... } with no brand naming the codec
+    is_heif.then_some(Compression::Unknown)
+}
+
+/// Brands that mark a HEIF file without naming the codec of its images
+fn is_structural_brand(brand: &[u8; 4]) -> bool {
+    matches!(brand, b"mif1" | b"msf1" | b"mif2" | b"miaf")
 }
 
 fn inner_matches(brand: &[u8; 4]) -> Option<Compression> {
