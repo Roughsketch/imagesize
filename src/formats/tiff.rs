@@ -10,7 +10,7 @@ enum Type {
 }
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0))?;
+    seek_to(reader, 0)?;
 
     let mut endian_marker = [0; 2];
     reader.read_exact(&mut endian_marker)?;

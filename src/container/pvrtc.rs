@@ -1,7 +1,7 @@
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 use crate::{
-    util::{read_u32, read_u64, Endian},
+    util::{peek_at, read_u32, seek_to, Endian},
     ImageResult, ImageSize,
 };
 
@@ -35,7 +35,7 @@ pub enum PvrtcCompression {
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // Check if this is PVR v3 format or legacy format
-    reader.seek(SeekFrom::Start(0))?;
+    seek_to(reader, 0)?;
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic)?;
 
@@ -50,7 +50,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // 28-31: Width
         // 32-35: Depth
         // ... rest of header
-        reader.seek(SeekFrom::Start(24))?;
+        seek_to(reader, 24)?;
         let height = read_u32(reader, &Endian::Little)? as usize;
         let width = read_u32(reader, &Endian::Little)? as usize;
 
@@ -61,7 +61,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // Height: 4 bytes (little-endian)
         // Width: 4 bytes (little-endian)
         // ... rest of legacy header
-        reader.seek(SeekFrom::Start(4))?;
+        seek_to(reader, 4)?;
         let height = read_u32(reader, &Endian::Little)? as usize;
         let width = read_u32(reader, &Endian::Little)? as usize;
 
@@ -95,14 +95,14 @@ pub fn matches(header: &[u8]) -> bool {
 
 pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<PvrtcCompression> {
     // Check if this is PVR v3 format or legacy format
-    reader.seek(SeekFrom::Start(0))?;
     let mut magic = [0u8; 4];
-    reader.read_exact(&mut magic)?;
+    peek_at(reader, 0, &mut magic)?;
 
     if &magic == b"PVR\x03" {
         // PVR v3 format - read pixel format from offset 8-15
-        reader.seek(SeekFrom::Start(8))?;
-        let pixel_format = read_u64(reader, &Endian::Little)?;
+        let mut pixel_format = [0u8; 8];
+        peek_at(reader, 8, &mut pixel_format)?;
+        let pixel_format = u64::from_le_bytes(pixel_format);
 
         let compression = match pixel_format {
             0 => PvrtcCompression::Pvrtc2BppRgb,  // PVRTCI_2BPP_RGB

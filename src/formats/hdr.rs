@@ -1,9 +1,12 @@
-use std::io::{self, BufRead, Seek, SeekFrom};
+use std::io::{self, BufRead, Seek};
 
-use crate::{util::read_line_capped, ImageResult, ImageSize};
+use crate::{
+    util::{read_line_capped, seek_to},
+    ImageResult, ImageSize,
+};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0))?;
+    seek_to(reader, 0)?;
 
     // Read the first line and check if it's a valid HDR format identifier
     // Only read max of 11 characters which is max for longest valid header

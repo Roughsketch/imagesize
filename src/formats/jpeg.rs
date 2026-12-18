@@ -1,11 +1,11 @@
 use crate::util::*;
 use crate::{ImageError, ImageResult, ImageSize};
 
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // Go to the first marker after SOI (FF D8).
-    reader.seek(SeekFrom::Start(2))?;
+    seek_to(reader, 2)?;
 
     loop {
         if read_u8(reader)? != 0xFF {

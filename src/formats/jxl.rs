@@ -7,7 +7,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     let mut file_header = [0; 16]; // The size is variable, but doesn't exceed 16 bytes
     let mut header_size = 0;
 
-    reader.seek(SeekFrom::Start(0))?;
+    seek_to(reader, 0)?;
     reader.read_exact(&mut file_header[..2])?;
 
     if &file_header[..2] == b"\xFF\x0A" {
@@ -15,7 +15,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         header_size = reader.read(&mut file_header[2..])? + 2;
     } else {
         // Container format: Read from a single jxlc box or multiple jxlp boxes
-        reader.seek(SeekFrom::Start(12))?;
+        seek_to(reader, 12)?;
 
         loop {
             let (box_type, box_size) = read_tag(reader)?;

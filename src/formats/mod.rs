@@ -43,8 +43,17 @@ use crate::{container, ImageError, ImageResult, ImageType};
 use std::io::{BufRead, Seek};
 
 pub fn image_type<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageType> {
-    let mut header = [0; 12];
-    reader.read_exact(&mut header)?;
+    // Peek at the header without consuming it, so the reader stays at the start
+    // and each format's `size` can move forward inside the already filled buffer.
+    // Fall back to reading when the buffer holds fewer bytes than the header.
+    const HEADER_LEN: usize = 12;
+    let mut header = [0; HEADER_LEN];
+    let buffer = reader.fill_buf()?;
+    if buffer.len() >= HEADER_LEN {
+        header.copy_from_slice(&buffer[..HEADER_LEN]);
+    } else {
+        reader.read_exact(&mut header)?;
+    }
 
     // Currently there are no formats where 1 byte is enough to determine format
     if header.len() < 2 {

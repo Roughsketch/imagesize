@@ -1,4 +1,5 @@
-use std::io::{BufRead, Seek, SeekFrom};
+use crate::util::seek_to;
+use std::io::{BufRead, Seek};
 
 use crate::{ImageResult, ImageSize};
 
@@ -8,7 +9,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // Block dimensions: blockdim_x, blockdim_y, blockdim_z (3 bytes) - skip these
     // Image dimensions: xsize (3 bytes), ysize (3 bytes), zsize (3 bytes)
 
-    reader.seek(SeekFrom::Start(7))?; // Skip magic + block dimensions
+    seek_to(reader, 7)?; // Skip magic + block dimensions
 
     // Read 3-byte little-endian values for image dimensions
     let mut xsize_bytes = [0u8; 4];

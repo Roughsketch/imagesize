@@ -1,10 +1,10 @@
 use crate::util::*;
 use crate::{ImageError, ImageResult, ImageSize};
 
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
-    reader.seek(SeekFrom::Start(0x0E))?;
+    seek_to(reader, 0x0E)?;
     let header_size = read_u32(reader, &Endian::Little)?;
 
     // The OS/2 BITMAPCOREHEADER stores the dimensions as two u16 values

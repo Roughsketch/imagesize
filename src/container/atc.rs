@@ -1,7 +1,7 @@
-use std::io::{BufRead, Seek, SeekFrom};
+use std::io::{BufRead, Seek};
 
 use crate::{
-    util::{read_u16, read_u32, Endian},
+    util::{peek_at, read_u16, read_u32, seek_to, Endian},
     ImageResult, ImageSize,
 };
 
@@ -24,30 +24,28 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     // ATC files typically use DDS container format
     // But also can be in PKM format or custom ATC format
 
-    // Try DDS format first
-    let mut header = [0u8; 4];
-    reader.read_exact(&mut header)?;
+    // Read the header once from the start; both containers are told apart by it
+    seek_to(reader, 0)?;
+    let mut pkm_header = [0u8; 8];
+    reader.read_exact(&mut pkm_header)?;
 
-    if header == *b"DDS " {
+    // Try DDS format first
+    if pkm_header[..4] == *b"DDS " {
         // DDS format - seek to dimensions
-        reader.seek(SeekFrom::Start(12))?;
+        seek_to(reader, 12)?;
         let height = read_u32(reader, &Endian::Little)? as usize;
         let width = read_u32(reader, &Endian::Little)? as usize;
         return Ok(ImageSize { width, height });
     }
 
     // Try PKM format (used by some ATC implementations)
-    reader.seek(SeekFrom::Start(0))?;
-    let mut pkm_header = [0u8; 8];
-    reader.read_exact(&mut pkm_header)?;
-
     if pkm_header.starts_with(b"PKM ") && (pkm_header[4..6] == *b"10" || pkm_header[4..6] == *b"20")
     {
         // Check for ATC-specific data types
         let data_type = u16::from_be_bytes([pkm_header[6], pkm_header[7]]);
         if matches!(data_type, 0x8C92 | 0x8C93 | 0x87EE) {
             // ATC_RGB, ATC_RGBA_EXPLICIT_ALPHA, and ATC_RGBA_INTERPOLATED_ALPHA
-            reader.seek(SeekFrom::Start(8))?; // Skip magic + version + data type
+            seek_to(reader, 8)?; // Skip magic + version + data type
             let _extended_width = read_u16(reader, &Endian::Big)?;
             let _extended_height = read_u16(reader, &Endian::Big)?;
             let width = read_u16(reader, &Endian::Big)? as usize;
@@ -57,7 +55,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     }
 
     // Fallback: assume basic ATC dimensions at a standard location
-    reader.seek(SeekFrom::Start(4))?;
+    seek_to(reader, 4)?;
     let height = read_u32(reader, &Endian::Little)? as usize;
     let width = read_u32(reader, &Endian::Little)? as usize;
     Ok(ImageSize { width, height })
@@ -80,8 +78,7 @@ pub fn matches(header: &[u8]) -> bool {
 pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<AtcCompression> {
     // Check if it's a PKM format first
     let mut header = [0u8; 8];
-    reader.seek(SeekFrom::Start(0))?;
-    reader.read_exact(&mut header)?;
+    peek_at(reader, 0, &mut header)?;
 
     if header.starts_with(b"PKM ") && (header[4..6] == *b"10" || header[4..6] == *b"20") {
         let data_type = u16::from_be_bytes([header[6], header[7]]);
