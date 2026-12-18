@@ -68,7 +68,7 @@ pub fn matches_eac(header: &[u8]) -> bool {
     {
         // Check data type for EAC formats
         let data_type = u16::from_be_bytes([header[6], header[7]]);
-        return matches!(data_type, 0x1608..=0x160B);
+        return matches!(data_type, 5..=8 | 0x1608..=0x160B);
     }
     false
 }
@@ -79,23 +79,29 @@ pub fn detect_compression<R: BufRead + Seek>(reader: &mut R) -> ImageResult<PkmC
     peek_at(reader, 6, &mut data_type)?; // Skip magic and version
     let data_type = u16::from_be_bytes(data_type);
 
+
     let compression = match data_type {
+        // Formats sourced from https://github.com/Ericsson/ETCPACK
         // ETC1 formats
-        0x0000 => PkmCompression::Etc1, // ETC1_RGB_NO_MIPMAPS
-
+        0 => PkmCompression::Etc1,        // ETC1_RGB_NO_MIPMAPS
         // ETC2 formats
-        0x0001 => PkmCompression::Etc2, // ETC2PACKAGE_RGB_NO_MIPMAPS
-        0x0002 => PkmCompression::Etc2A1, // ETC2PACKAGE_RGBA1_NO_MIPMAPS (alternative)
-        0x0003 => PkmCompression::Etc2A8, // ETC2PACKAGE_RGBA_NO_MIPMAPS_OLD
-        0x0004 => PkmCompression::Etc2A1, // ETC2PACKAGE_RGBA1_NO_MIPMAPS (generated format)
-        0x0005 => PkmCompression::Etc2A8, // ETC2PACKAGE_RGBA_NO_MIPMAPS (generated format)
+        1 | 9 => PkmCompression::Etc2,    // ETC2PACKAGE_RGB_NO_MIPMAPS, ETC2PACKAGE_sRGB_NO_MIPMAPS
+        3 | 10 => PkmCompression::Etc2A8, // ETC2PACKAGE_RGBA_NO_MIPMAPS, ETC2PACKAGE_sRGBA_NO_MIPMAPS
+        4 | 11 => PkmCompression::Etc2A1, // ETC2PACKAGE_RGBA1_NO_MIPMAPS, ETC2PACKAGE_sRGBA1_NO_MIPMAPS
+        5 => PkmCompression::EacR,        // ETC2PACKAGE_R_NO_MIPMAPS
+        6 => PkmCompression::EacRg,       // ETC2PACKAGE_RG_NO_MIPMAPS
+        7 => PkmCompression::EacRSigned,  // ETC2PACKAGE_R_SIGNED_NO_MIPMAPS
+        8 => PkmCompression::EacRgSigned, // ETC2PACKAGE_RG_SIGNED_NO_MIPMAPS
 
-        // Standard EAC formats
-        0x1608 => PkmCompression::EacRgSigned, // EAC_RG11_SIGNED_FORMAT
-        0x1609 => PkmCompression::EacRSigned,  // EAC_R11_SIGNED_FORMAT
-        0x160A => PkmCompression::EacR,        // EAC_R11_UNSIGNED_FORMAT
-        0x160B => PkmCompression::EacRg,       // EAC_RG11_UNSIGNED_FORMAT
+        // I am unsure where these values come from, I cannot find them documented anywhere.
+        // They were added from the initial PR with no explanation.
+        // Maybe remove in a future version?
+        0x1608 => PkmCompression::EacRgSigned,
+        0x1609 => PkmCompression::EacRSigned,
+        0x160A => PkmCompression::EacR,
+        0x160B => PkmCompression::EacRg,
 
+        // Includes 2, ETC2PACKAGE_RGBA_NO_MIPMAPS_OLD, which ETCPACK rejects as obsolete
         _ => PkmCompression::Unknown,
     };
 

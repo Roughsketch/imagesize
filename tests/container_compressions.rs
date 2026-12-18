@@ -1,6 +1,7 @@
 #[cfg(test)]
 use imagesize::{
-    image_type, size, AtcCompression, DdsCompression, ImageType, PkmCompression, PvrtcCompression,
+    blob_size, image_type, size, AtcCompression, DdsCompression, ImageSize, ImageType,
+    PkmCompression, PvrtcCompression,
 };
 
 #[test]
@@ -327,5 +328,48 @@ fn test_all_pvrtc_compressions() {
         } else {
             println!("Skipping test for {file_path} (file not found)");
         }
+    }
+}
+
+#[test]
+#[cfg(all(feature = "etc2", feature = "eac"))]
+fn pkm_etcpack_type_codes() {
+    // A PKM header: magic, version, type, padded width and height, then width and height
+    let pkm = |version: &[u8; 2], data_type: u16| {
+        let mut data = b"PKM ".to_vec();
+        data.extend_from_slice(version);
+        for field in [data_type, 8, 8, 6, 5] {
+            data.extend_from_slice(&field.to_be_bytes());
+        }
+        data
+    };
+
+    let cases = [
+        (b"10", 0, ImageType::Etc2(PkmCompression::Etc1)),
+        (b"20", 1, ImageType::Etc2(PkmCompression::Etc2)),
+        (b"20", 2, ImageType::Etc2(PkmCompression::Unknown)),
+        (b"20", 3, ImageType::Etc2(PkmCompression::Etc2A8)),
+        (b"20", 4, ImageType::Etc2(PkmCompression::Etc2A1)),
+        (b"20", 5, ImageType::Eac(PkmCompression::EacR)),
+        (b"20", 6, ImageType::Eac(PkmCompression::EacRg)),
+        (b"20", 7, ImageType::Eac(PkmCompression::EacRSigned)),
+        (b"20", 8, ImageType::Eac(PkmCompression::EacRgSigned)),
+        (b"20", 9, ImageType::Etc2(PkmCompression::Etc2)),
+        (b"20", 10, ImageType::Etc2(PkmCompression::Etc2A8)),
+        (b"20", 11, ImageType::Etc2(PkmCompression::Etc2A1)),
+        (b"20", 12, ImageType::Etc2(PkmCompression::Unknown)),
+    ];
+
+    for (version, data_type, expected) in cases {
+        let data = pkm(version, data_type);
+        assert_eq!(image_type(&data).unwrap(), expected, "type {data_type}");
+        assert_eq!(
+            blob_size(&data).unwrap(),
+            ImageSize {
+                width: 6,
+                height: 5
+            },
+            "type {data_type}"
+        );
     }
 }
