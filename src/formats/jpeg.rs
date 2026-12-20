@@ -57,9 +57,24 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             }
 
             read_u8(reader)?; // Sample precision.
+            let height = read_u16(reader, &Endian::Big)?;
+            let width = read_u16(reader, &Endian::Big)?;
+
+            // A width of 0 is invalid (T.81 B.2.2).
+            if width == 0 {
+                return Err(ImageError::CorruptedImage);
+            }
+
+            // A height of 0 means a DNL marker after the first scan holds the
+            // height (T.81 B.2.5). Finding it means reading through the
+            // entropy-coded data, so don't support it.
+            if height == 0 {
+                return Err(ImageError::NotSupported);
+            }
+
             return Ok(ImageSize {
-                height: read_u16(reader, &Endian::Big)? as usize,
-                width: read_u16(reader, &Endian::Big)? as usize,
+                height: height as usize,
+                width: width as usize,
             });
         }
 
