@@ -46,10 +46,12 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         }
 
         // Check for valid SOFn markers. C4, C8, and CC aren't dimension markers.
+        // F7 is JPEG-LS SOF55, which uses the same frame header (T.87 C.2.2).
         if (0xC0..=0xC3).contains(&marker)
             || (0xC5..=0xC7).contains(&marker)
             || (0xC9..=0xCB).contains(&marker)
             || (0xCD..=0xCF).contains(&marker)
+            || marker == 0xF7
         {
             // A frame declares at least one component: 8 + 3 * 1 bytes.
             if segment_length < 11 {

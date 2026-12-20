@@ -153,6 +153,14 @@ mod markers {
     }
 
     #[test]
+    fn jpeg_ls_frame_after_preset_parameters() {
+        // JPEG-LS (T.87) puts dimensions in SOF55 (FF F7). LSE (FF F8) preset
+        // parameters can come first and are skipped like other segments.
+        let lse = [0xFF, 0xF8, 0, 13, 1, 0, 0xFF, 0, 3, 0, 7, 0, 21, 0, 64];
+        assert_eq!(blob_size(&jpeg(&lse, 0xF7)).unwrap(), EXPECTED);
+    }
+
+    #[test]
     fn non_frame_markers_are_skipped() {
         for marker in [0xC4, 0xC8, 0xCC] {
             let mut segment = frame(marker);
