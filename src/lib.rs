@@ -157,6 +157,9 @@ pub enum ImageType {
     /// Standard Bitmap
     #[cfg(feature = "bmp")]
     Bmp,
+    /// Windows cursor file
+    #[cfg(feature = "cur")]
+    Cur,
     /// DirectDraw Surface
     #[cfg(feature = "dds")]
     Dds(DdsCompression),
@@ -449,6 +452,8 @@ impl ImageType {
             ImageType::Atc(..) => container::atc::size(reader),
             #[cfg(feature = "bmp")]
             ImageType::Bmp => bmp::size(reader),
+            #[cfg(feature = "cur")]
+            ImageType::Cur => cur::size(reader),
             #[cfg(feature = "dds")]
             ImageType::Dds(..) => container::dds::size(reader),
             #[cfg(feature = "eac")]

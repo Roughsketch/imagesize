@@ -159,6 +159,19 @@ mod markers {
         let lse = [0xFF, 0xF8, 0, 13, 1, 0, 0xFF, 0, 3, 0, 7, 0, 21, 0, 64];
         assert_eq!(blob_size(&jpeg(&lse, 0xF7)).unwrap(), EXPECTED);
     }
+  
+    #[test]
+    fn zero_dimensions_are_errors() {
+        // Height 0 is valid but defined later by DNL, which isn't supported.
+        let mut data = jpeg(&[], 0xC0);
+        data[7..9].copy_from_slice(&[0, 0]);
+        assert!(matches!(blob_size(&data), Err(ImageError::NotSupported)));
+
+        // Width 0 is never valid.
+        let mut data = jpeg(&[], 0xC0);
+        data[9..11].copy_from_slice(&[0, 0]);
+        assert!(matches!(blob_size(&data), Err(ImageError::CorruptedImage)));
+    }
 
     #[test]
     fn non_frame_markers_are_skipped() {
