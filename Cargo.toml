@@ -28,6 +28,7 @@ default = [
   "astc",
   "atc",
   "bmp",
+  "cur",
   "dds",
   "eac",
   "etc2",
@@ -56,6 +57,7 @@ aesprite = []
 astc = []
 atc = []
 bmp = []
+cur = []
 dds = []
 eac = []
 etc2 = []
