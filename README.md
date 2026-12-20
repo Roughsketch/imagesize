@@ -29,7 +29,7 @@ imagesize = "0.15"
 * GIF
 * HDR
 * HEIC / HEIF
-* ICO*
+* ICO / CUR*
 * ILBM (IFF)
 * JPEG
 * JPEG XL
@@ -52,7 +52,7 @@ imagesize = "0.15"
 
 If you have a format you think should be added, feel free to create an issue.
 
-*ICO files can contain multiple images, `imagesize` will give the dimensions of the largest one.
+*ICO and CUR files can contain multiple images, `imagesize` will give the dimensions of the largest one.
 
 ## Examples
 

@@ -4,6 +4,8 @@ pub mod aesprite;
 pub mod astc;
 #[cfg(feature = "bmp")]
 pub mod bmp;
+#[cfg(feature = "cur")]
+pub mod cur;
 #[cfg(feature = "exr")]
 pub mod exr;
 #[cfg(feature = "farbfeld")]
@@ -105,6 +107,11 @@ pub fn image_type<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageType> {
     #[cfg(feature = "ico")]
     if ico::matches(&header) {
         return Ok(ImageType::Ico);
+    }
+
+    #[cfg(feature = "cur")]
+    if cur::matches(&header) {
+        return Ok(ImageType::Cur);
     }
 
     #[cfg(feature = "aesprite")]
