@@ -153,6 +153,19 @@ mod markers {
     }
 
     #[test]
+    fn zero_dimensions_are_errors() {
+        // Height 0 is valid but defined later by DNL, which isn't supported.
+        let mut data = jpeg(&[], 0xC0);
+        data[7..9].copy_from_slice(&[0, 0]);
+        assert!(matches!(blob_size(&data), Err(ImageError::NotSupported)));
+
+        // Width 0 is never valid.
+        let mut data = jpeg(&[], 0xC0);
+        data[9..11].copy_from_slice(&[0, 0]);
+        assert!(matches!(blob_size(&data), Err(ImageError::CorruptedImage)));
+    }
+
+    #[test]
     fn non_frame_markers_are_skipped() {
         for marker in [0xC4, 0xC8, 0xCC] {
             let mut segment = frame(marker);
