@@ -20,6 +20,8 @@ pub mod ico;
 pub mod ilbm;
 #[cfg(feature = "jpeg")]
 pub mod jpeg;
+#[cfg(feature = "jpeg2000")]
+pub mod jpeg2000;
 #[cfg(feature = "jxl")]
 pub mod jxl;
 #[cfg(feature = "ktx2")]
@@ -92,6 +94,11 @@ pub fn image_type<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageType> {
     #[cfg(feature = "jxl")]
     if jxl::matches(&header) {
         return Ok(ImageType::Jxl);
+    }
+
+    #[cfg(feature = "jpeg2000")]
+    if jpeg2000::matches(&header, reader) {
+        return Ok(ImageType::Jpeg2000);
     }
 
     #[cfg(feature = "bmp")]

@@ -32,6 +32,7 @@ imagesize = "0.15"
 * ICO / CUR*
 * ILBM (IFF)
 * JPEG
+* JPEG 2000
 * JPEG XL
 * PNG
 * PNM (PBM, PGM, PPM)
