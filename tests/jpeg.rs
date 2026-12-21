@@ -56,6 +56,21 @@ fn jpeg_ls_oversized_test() {
 
 #[test]
 #[cfg(feature = "jpeg")]
+fn jpeg_hierarchical_test() {
+    // DHP gives the completed size. The first frame is 17x11, followed by
+    // EXP and a full size differential frame.
+    let dim = size("tests/images/jpg/hierarchical.jpg").unwrap();
+    assert_eq!(
+        dim,
+        ImageSize {
+            width: 33,
+            height: 21
+        }
+    );
+}
+
+#[test]
+#[cfg(feature = "jpeg")]
 fn jpg_unexpected_eof() {
     let dim = size("tests/images/jpg/unexpected_eof.jpg").unwrap();
     assert_eq!(
@@ -219,6 +234,41 @@ mod markers {
         width: 80_000,
         height: 70_000,
     };
+
+    #[test]
+    fn hierarchical_uses_dhp_size() {
+        // DHP (FF DE) gives the completed image size and comes before the
+        // first frame, which is a smaller, lower resolution frame here.
+        let mut dhp = frame(0xDE);
+        dhp[5..9].copy_from_slice(&[0, 203, 1, 45]);
+        let mut small = frame(0xC1);
+        small[5..9].copy_from_slice(&[0, 102, 0, 151]);
+        assert_eq!(
+            blob_size(&jpeg(&[dhp, small].concat(), 0xC5)).unwrap(),
+            ImageSize {
+                width: 301,
+                height: 203,
+            }
+        );
+    }
+
+    #[test]
+    fn hierarchical_zero_dhp_dimensions_are_errors() {
+        // Like a frame, a DHP height of 0 is defined later by DNL.
+        let mut dhp = frame(0xDE);
+        dhp[5..7].copy_from_slice(&[0, 0]);
+        assert!(matches!(
+            blob_size(&jpeg(&dhp, 0xC1)),
+            Err(ImageError::NotSupported)
+        ));
+
+        let mut dhp = frame(0xDE);
+        dhp[7..9].copy_from_slice(&[0, 0]);
+        assert!(matches!(
+            blob_size(&jpeg(&dhp, 0xC1)),
+            Err(ImageError::CorruptedImage)
+        ));
+    }
 
     #[test]
     fn jpeg_ls_extended_frame() {
