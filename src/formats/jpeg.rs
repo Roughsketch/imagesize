@@ -65,11 +65,13 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
         // Check for valid SOFn markers. C4, C8, and CC aren't dimension markers.
         // F7 is JPEG-LS SOF55, which uses the same frame header (T.87 C.2.2).
+        // F9 is JPEG-LS extensions SOF57, identical to SOF55 (T.870 G.1.1).
+        let jpeg_ls = marker == 0xF7 || marker == 0xF9;
         if (0xC0..=0xC3).contains(&marker)
             || (0xC5..=0xC7).contains(&marker)
             || (0xC9..=0xCB).contains(&marker)
             || (0xCD..=0xCF).contains(&marker)
-            || marker == 0xF7
+            || jpeg_ls
         {
             // A frame declares at least one component: 8 + 3 * 1 bytes.
             if segment_length < 11 {
@@ -82,7 +84,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
             // JPEG-LS allows either dimension to be 0, meaning an oversize LSE
             // segment defines it (T.87 C.2.2).
-            if marker == 0xF7 && (height == 0 || width == 0) {
+            if jpeg_ls && (height == 0 || width == 0) {
                 let frame = FrameSize(height.into(), width.into());
                 if let Some(size) = frame.or(oversize).image_size() {
                     return size;

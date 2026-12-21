@@ -221,6 +221,21 @@ mod markers {
     };
 
     #[test]
+    fn jpeg_ls_extended_frame() {
+        // JPEG-LS extensions (T.870) use SOF57 (FF F9), identical to SOF55.
+        // Their LSE segments have IDs above 4, like these from the T.870
+        // conformance files, and are skipped.
+        let extensions = [0xFF, 0xF8, 0, 4, 5, 2, 0xFF, 0xF8, 0, 3, 8];
+        assert_eq!(blob_size(&jpeg(&extensions, 0xF9)).unwrap(), EXPECTED);
+
+        // Oversize dimensions apply to SOF57 too.
+        let mut frame = ls_frame(0, 0);
+        frame[1] = 0xF9;
+        let data = jpeg_ls(&[&frame, &oversize(3, 70_000, 80_000)]);
+        assert_eq!(blob_size(&data).unwrap(), OVERSIZE);
+    }
+
+    #[test]
     fn jpeg_ls_oversize_before_frame() {
         let data = jpeg_ls(&[&oversize(3, 70_000, 80_000), &ls_frame(0, 0)]);
         assert_eq!(blob_size(&data).unwrap(), OVERSIZE);
