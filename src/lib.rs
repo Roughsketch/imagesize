@@ -194,6 +194,9 @@ pub enum ImageType {
     /// Standard JPEG
     #[cfg(feature = "jpeg")]
     Jpeg,
+    /// JPEG 2000 (JP2, JPX, and JPH files, and raw codestreams)
+    #[cfg(feature = "jpeg2000")]
+    Jpeg2000,
     /// JPEG XL
     #[cfg(feature = "jxl")]
     Jxl,
@@ -474,6 +477,8 @@ impl ImageType {
             ImageType::Ilbm => ilbm::size(reader),
             #[cfg(feature = "jpeg")]
             ImageType::Jpeg => jpeg::size(reader),
+            #[cfg(feature = "jpeg2000")]
+            ImageType::Jpeg2000 => jpeg2000::size(reader),
             #[cfg(feature = "jxl")]
             ImageType::Jxl => jxl::size(reader),
             #[cfg(feature = "ktx2")]

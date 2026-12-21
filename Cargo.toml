@@ -39,6 +39,7 @@ default = [
   "ico",
   "ilbm",
   "jpeg",
+  "jpeg2000",
   "jxl",
   "ktx2",
   "mod",
@@ -68,6 +69,7 @@ hdr = []
 ico = []
 ilbm = []
 jpeg = []
+jpeg2000 = []
 jxl = []
 ktx2 = []
 mod = []
