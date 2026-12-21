@@ -235,6 +235,76 @@ mod markers {
         height: 70_000,
     };
 
+    /// A SPIFF file header (T.84 F.2.1) with compression type `c`, followed
+    /// by the EOD directory entry. The EOD length also covers the next two
+    /// bytes, which are the SOI of JPEG image data.
+    fn spiff(c: u8, height: u32, width: u32) -> Vec<u8> {
+        let mut data = b"\xFF\xD8\xFF\xE8\x00\x20SPIFF\x00\x01\x00\x00\x01".to_vec();
+        data.extend_from_slice(&height.to_be_bytes());
+        data.extend_from_slice(&width.to_be_bytes());
+        // S, BPS, C, R, VRES, HRES.
+        data.extend_from_slice(&[2, 8, c, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
+        data.extend_from_slice(&[0xFF, 0xE8, 0, 8, 0, 0, 0, 1]);
+        data
+    }
+
+    #[test]
+    fn spiff_without_jpeg_data_uses_header() {
+        // Uncompressed, fax (MH, MR, MMR), and JBIG data have no JPEG frame.
+        for c in 0..=4 {
+            let mut data = spiff(c, 70_000, 1728);
+            data.extend_from_slice(&[0x12, 0x34, 0xFF, 0x00, 0x56]);
+            assert_eq!(
+                blob_size(&data).unwrap(),
+                ImageSize {
+                    width: 1728,
+                    height: 70_000,
+                },
+                "c {c}"
+            );
+        }
+    }
+
+    #[test]
+    fn spiff_without_jpeg_data_needs_a_size() {
+        for (height, width) in [(0, 1728), (2339, 0)] {
+            let data = spiff(4, height, width);
+            assert!(matches!(blob_size(&data), Err(ImageError::CorruptedImage)));
+        }
+    }
+
+    #[test]
+    fn spiff_jpeg_uses_frame() {
+        // The JPEG frame is used even if the SPIFF header disagrees, and an
+        // invalid SPIFF size is ignored.
+        for (height, width) in [(99, 77), (0, 0)] {
+            let data = [spiff(5, height, width), jpeg(&[], 0xC0)].concat();
+            assert_eq!(blob_size(&data).unwrap(), EXPECTED);
+        }
+    }
+
+    #[test]
+    fn spiff_fills_deferred_height() {
+        // A frame height of 0 is defined after the first scan, but the SPIFF
+        // header can give it. The width still comes from the frame.
+        let mut data = [spiff(5, 99, 77), jpeg(&[], 0xC0)].concat();
+        let height = data.len() - 8;
+        data[height..height + 2].copy_from_slice(&[0, 0]);
+        let expected = ImageSize {
+            width: 32,
+            height: 99,
+        };
+        assert_eq!(blob_size(&data).unwrap(), expected);
+
+        // Likewise for JPEG-LS at the first scan.
+        let data = [spiff(6, 99, 77), jpeg_ls(&[&ls_frame(0, 32)])].concat();
+        assert_eq!(blob_size(&data).unwrap(), expected);
+
+        // JPEG-LS still needs the width before the first scan.
+        let data = [spiff(6, 99, 77), jpeg_ls(&[&ls_frame(0, 0)])].concat();
+        assert!(matches!(blob_size(&data), Err(ImageError::CorruptedImage)));
+    }
+
     #[test]
     fn hierarchical_uses_dhp_size() {
         // DHP (FF DE) gives the completed image size and comes before the

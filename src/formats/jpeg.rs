@@ -4,6 +4,16 @@ use crate::{ImageError, ImageResult, ImageSize};
 use std::io::{BufRead, Seek};
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
+    // SPIFF files (T.84 Annex F) can hold image data other than JPEG, which has
+    // no frame header, so use the SPIFF header's size for those. For JPEG and
+    // JPEG-LS data the frame is used, and SPIFF only fills a height that the
+    // frame leaves for after the first scan.
+    let spiff_height = match spiff(reader)? {
+        Some(Spiff::Image(size)) => return Ok(size),
+        Some(Spiff::Jpeg { height }) => Some(FrameSize(height, 0)),
+        None => None,
+    };
+
     // Go to the first marker after SOI (FF D8).
     seek_to(reader, 2)?;
 
@@ -40,12 +50,17 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         // it will be before scan data.
         if let (0xDA, Some(frame)) = (marker, ls_frame) {
             // X must be defined before the first SOS (T.87 C.2.2).
-            if frame.or(oversize).1 == 0 {
+            let frame = frame.or(oversize);
+            if frame.1 == 0 {
                 return Err(ImageError::CorruptedImage);
             }
             // Y can still come from DNL, or from an LSE segment right after
-            // the first scan. Both are after scan data, so don't support it.
-            return Err(ImageError::NotSupported);
+            // the first scan. Both are after scan data, so don't support it
+            // unless a SPIFF header gives it.
+            return frame
+                .or(spiff_height)
+                .image_size()
+                .unwrap_or(Err(ImageError::NotSupported));
         }
 
         match marker {
@@ -106,15 +121,12 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
             // A height of 0 means a DNL marker after the first scan holds the
             // height (T.81 B.2.5). Finding it means reading through the
-            // entropy-coded data, so don't support it.
-            if height == 0 {
-                return Err(ImageError::NotSupported);
-            }
-
-            return Ok(ImageSize {
-                height: height as usize,
-                width: width as usize,
-            });
+            // entropy-coded data, so don't support it unless a SPIFF header
+            // gives it.
+            return FrameSize(height.into(), width.into())
+                .or(spiff_height)
+                .image_size()
+                .unwrap_or(Err(ImageError::NotSupported));
         }
 
         // JPEG-LS preset parameters with ID 4 hold oversize dimensions (T.87 C.2.4.1.4).
@@ -141,6 +153,40 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
         // Payloads may contain marker-like bytes or embedded JPEGs; skip them intact.
         skip(reader, u64::from(segment_length - 2))?;
+    }
+}
+
+enum Spiff {
+    /// Image data other than JPEG, with the size from the SPIFF header.
+    Image(ImageSize),
+    /// JPEG or JPEG-LS image data, with the height from the SPIFF header.
+    Jpeg { height: u32 },
+}
+
+/// Reads the SPIFF file header (T.84 F.2.1), if the file starts with one.
+fn spiff<R: BufRead + Seek>(reader: &mut R) -> ImageResult<Option<Spiff>> {
+    // MN, HLEN, IDENT, VERS, P, NC, HEIGHT, WIDTH, S, BPS, C, R, VRES, HRES.
+    let mut header = [0; 36];
+    if peek_at(reader, 0, &mut header).is_err()
+        || !header.starts_with(b"\xFF\xD8\xFF\xE8\x00\x20SPIFF\x00")
+    {
+        return Ok(None);
+    }
+
+    // VERS isn't checked, since later versions only add parameter values
+    // (T.84 Amd. 1). HEIGHT and WIDTH are 1 or more.
+    let height = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
+    let width = u32::from_be_bytes([header[20], header[21], header[22], header[23]]);
+
+    // C is 5 for JPEG (T.84) and 6 for JPEG-LS (T.87 4.8.1). Their frame is
+    // used, so an invalid SPIFF size is only ignored.
+    if matches!(header[26], 5 | 6) {
+        return Ok((height != 0).then_some(Spiff::Jpeg { height }));
+    }
+
+    match FrameSize(height, width).image_size() {
+        Some(size) => size.map(|size| Some(Spiff::Image(size))),
+        None => Err(ImageError::CorruptedImage),
     }
 }
 
