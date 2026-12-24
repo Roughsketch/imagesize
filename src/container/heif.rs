@@ -2,7 +2,7 @@ use crate::util::*;
 use crate::{ImageError, ImageResult, ImageSize};
 
 use std::convert::TryInto;
-use std::io::{BufRead, Seek};
+use std::io::{BufRead, Cursor, Read, Seek};
 
 // REFS: https://github.com/strukturag/libheif/blob/f0c1a863cabbccb2d280515b7ecc73e6717702dc/libheif/heif.h#L600
 #[non_exhaustive]
@@ -17,6 +17,24 @@ pub enum Compression {
     // Vvc,
     // Evc,
 }
+
+/// Item properties that change the size of an image
+#[derive(Clone, Copy)]
+enum Property {
+    /// `ispe`: width and height before any crop or rotation
+    Size(u32, u32),
+    /// `clap`: width and height left after cropping
+    Crop(u32, u32),
+    /// `irot`: a rotation of 90 or 270 degrees, which swaps width and height
+    QuarterTurn,
+    Other,
+}
+
+/// `ipma` points at properties with an index of at most 15 bits, starting at 1
+const MAX_PROPERTIES: usize = 0x7FFF;
+
+/// Largest `ipma` box to read. That is room for more than 65535 items with 8 properties each.
+const MAX_IPMA_BYTES: usize = 1 << 20;
 
 pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
     seek_to(reader, 0)?;
@@ -35,6 +53,10 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
     //  Bytes of the ipco payload that have not been consumed yet (the 8 byte header is already read)
     let mut remaining = ipco_size.saturating_sub(8);
+    let ipco_end = reader.stream_position()? + remaining as u64;
+
+    //  Every property in order, so that ipma can refer to them by index
+    let mut properties = Vec::new();
 
     //  Keep track of the max size of ipco tag
     let mut max_width = 0u32;
@@ -65,6 +87,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
 
         //  Bytes of this box's body that are still unread
         let mut body = (size - 8) as u64;
+        let mut property = Property::Other;
 
         if tag == "ispe" {
             //  ispe tag has a junk value followed by width and height as u32
@@ -76,6 +99,7 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             let width = read_u32(reader, &Endian::Big)?;
             let height = read_u32(reader, &Endian::Big)?;
             body -= 12;
+            property = Property::Size(width, height);
 
             //  Assign new largest size by area. Use u64 to avoid overflow on 32-bit targets.
             if width as u64 * height as u64 > max_width as u64 * max_height as u64 {
@@ -89,6 +113,21 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
             }
             rotation = read_u8(reader)?;
             body -= 1;
+            if rotation == 1 || rotation == 3 {
+                property = Property::QuarterTurn;
+            }
+        } else if tag == "clap" && body >= 16 {
+            //  clap starts with the cropped width and height, each as a u32 fraction
+            let width = read_fraction(reader)?;
+            let height = read_fraction(reader)?;
+            body -= 16;
+            if let (Some(width), Some(height)) = (width, height) {
+                property = Property::Crop(width, height);
+            }
+        }
+
+        if properties.len() < MAX_PROPERTIES {
+            properties.push(property);
         }
 
         //  Consume whatever is left of the box, whichever branch ran
@@ -102,6 +141,12 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         );
     }
 
+    //  A crop or rotation only applies to the items that refer to it
+    if let Ok(Some(size)) = largest_item(reader, ipco_end, &properties) {
+        return Ok(size);
+    }
+
+    //  Without usable ipma data, assume that the rotation applies to the largest ispe
     //  Rotation can only be 0-3. 1 and 3 are 90 and 270 degrees respectively (anti-clockwise)
     //  If we have 90 or 270 rotation, flip width and height
     if rotation == 1 || rotation == 3 {
@@ -112,6 +157,105 @@ pub fn size<R: BufRead + Seek>(reader: &mut R) -> ImageResult<ImageSize> {
         width: max_width as usize,
         height: max_height as usize,
     })
+}
+
+/// Reads the `ipma` boxes at `offset`, which list the properties of each item, and
+/// returns the size of the item with the largest `ispe` after its crop and rotation.
+fn largest_item<R: BufRead + Seek>(
+    reader: &mut R,
+    offset: u64,
+    properties: &[Property],
+) -> ImageResult<Option<ImageSize>> {
+    let mut largest_area = 0;
+    let mut largest = None;
+
+    seek_to(reader, offset)?;
+
+    //  There can be more than one ipma, and they come right after ipco
+    while let Ok((tag, size)) = read_tag(reader) {
+        if tag != "ipma" {
+            break;
+        }
+        if !(8..=MAX_IPMA_BYTES).contains(&size) {
+            return Err(ImageError::CorruptedImage);
+        }
+
+        let mut ipma = Vec::new();
+        reader.take(size as u64 - 8).read_to_end(&mut ipma)?;
+        let ipma = &mut Cursor::new(ipma);
+
+        let version_and_flags = read_u32(ipma, &Endian::Big)?;
+        let wide_id = version_and_flags >> 24 != 0;
+        let wide_index = version_and_flags & 1 != 0;
+
+        for _ in 0..read_u32(ipma, &Endian::Big)? {
+            skip(ipma, if wide_id { 4 } else { 2 })?; //  Item ID
+
+            let mut full = None;
+            let mut crop = None;
+            let mut turned = false;
+
+            for _ in 0..read_u8(ipma)? {
+                //  The top bit says if the property is essential, the rest is the index
+                let index = if wide_index {
+                    read_u16(ipma, &Endian::Big)? & 0x7FFF
+                } else {
+                    u16::from(read_u8(ipma)? & 0x7F)
+                };
+
+                //  Index 0 means no property
+                let property = usize::from(index)
+                    .checked_sub(1)
+                    .and_then(|index| properties.get(index));
+
+                //  Crop and rotation apply in the order they are listed
+                match property {
+                    Some(&Property::Size(width, height)) => full = Some((width, height)),
+                    Some(&Property::Crop(width, height)) if turned => crop = Some((height, width)),
+                    Some(&Property::Crop(width, height)) => crop = Some((width, height)),
+                    Some(Property::QuarterTurn) => turned = !turned,
+                    Some(Property::Other) | None => {}
+                }
+            }
+
+            let Some((mut width, mut height)) = full else {
+                continue;
+            };
+
+            let area = u64::from(width) * u64::from(height);
+            if area <= largest_area {
+                continue;
+            }
+            largest_area = area;
+
+            if let Some((crop_width, crop_height)) = crop {
+                width = width.min(crop_width);
+                height = height.min(crop_height);
+            }
+            if turned {
+                std::mem::swap(&mut width, &mut height);
+            }
+
+            largest = Some(ImageSize {
+                width: width as usize,
+                height: height as usize,
+            });
+        }
+    }
+
+    Ok(largest)
+}
+
+/// Reads a u32 numerator and denominator, and returns the value rounded to the
+/// nearest integer. Returns `None` if that is not a usable length.
+fn read_fraction<R: BufRead + Seek>(reader: &mut R) -> ImageResult<Option<u32>> {
+    let numerator = u64::from(read_u32(reader, &Endian::Big)?);
+    let denominator = u64::from(read_u32(reader, &Endian::Big)?);
+
+    Ok((numerator + denominator / 2)
+        .checked_div(denominator)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|&value| value != 0))
 }
 
 /// How many bytes of compatible brands to read from `ftyp` (64 brands)
